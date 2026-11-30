@@ -7,6 +7,7 @@ import { ConnectGoogleChat } from '../components/ConnectGoogleChat';
 import { createSpace, type ChatSpace } from '../google/chatApi';
 import { isAuthError, useGoogleChat } from '../google/GoogleChatProvider';
 import { paths } from '../routes';
+import { HeaderTools } from '../components/HeaderTools';
 import {
   AppHeader,
   BottomNav,
@@ -239,7 +240,10 @@ export default function StudioManager() {
   return (
     <PhoneScreen>
       <AppHeader>
-        <RolePill to={paths.leadership}>Studio Manager</RolePill>
+        <div className="row" style={{ gap: 6 }}>
+          <HeaderTools />
+          <RolePill to={paths.leadership}>Studio Manager</RolePill>
+        </div>
       </AppHeader>
       <ScrollArea withNav>
         <PageTitle title={headings[tab]} sub={api.status === 'ready' && api.me ? `${api.me.name} · ${api.me.studios.includes('*') ? 'All studios' : api.me.studios.join(', ')}` : 'Indiranagar studio · Bengaluru'} sample={api.status === 'ready' ? false : tab === 'assign' ? 'SAMPLE request · Assign creates a real Chat space when signed in' : true} />

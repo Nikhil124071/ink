@@ -6,8 +6,9 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi, useApiData } from '../api/ApiProvider';
 import { ActionQueue } from '../components/ActionQueue';
-import { AppHeader, BottomNav, Card, Notice, PageTitle, PhoneScreen, RolePill, SampleBadge, ScrollArea, Segmented, Stat, StatGrid, Tag, type Tone } from '../components/ui';
+import { AppHeader, BottomNav, Button, Card, Notice, PageTitle, PhoneScreen, RolePill, SampleBadge, ScrollArea, Segmented, Stat, StatGrid, Tag, type Tone } from '../components/ui';
 import { paths } from '../routes';
+import { HeaderTools } from '../components/HeaderTools';
 
 type TabKey = 'actions' | 'skills' | 'capacity' | 'people';
 const tabs: { key: TabKey; label: string }[] = [
@@ -40,8 +41,38 @@ function ActionsTab() {
           ))}
         </div>
       )}
+      <SavedFilters screen="actions" current={cat ? { category: cat } : null} onApply={(p) => setCat(String(p.category ?? ''))} />
       <ActionQueue query={cat ? `category=${cat}` : ''} />
     </>
+  );
+}
+
+/** Personal saved filters for a screen: apply with one tap, save the current one by name. */
+function SavedFilters({ screen, current, onApply }: { screen: string; current: Record<string, string> | null; onApply: (p: Record<string, unknown>) => void }) {
+  const { call } = useApi();
+  const f = useApiData<{ id: number; name: string; params: Record<string, unknown> }[]>(`filters?screen=${screen}`);
+  const [name, setName] = useState('');
+  const [saving, setSaving] = useState(false);
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      {(f.data?.length ?? 0) > 0 && (
+        <div className="chip-row" role="group" aria-label="Saved filters">
+          {f.data!.map((x) => (
+            <span key={x.id} className="row" style={{ gap: 2 }}>
+              <button type="button" className="chip chip--sm" onClick={() => onApply(x.params)}>★ {x.name}</button>
+              <button type="button" className="chip chip--sm" aria-label={`Delete saved filter ${x.name}`} onClick={() => call(`filters/${x.id}`, { method: 'DELETE' }).then(f.reload)}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+      {current && !saving && <button type="button" className="chip chip--sm" onClick={() => setSaving(true)}>Save this filter</button>}
+      {current && saving && (
+        <div className="row" style={{ gap: 8 }}>
+          <input className="input" aria-label="Filter name" placeholder="Name, e.g. My deadlines" value={name} onChange={(e) => setName(e.target.value)} />
+          <Button size="md" disabled={!name.trim()} onClick={() => call('filters', { method: 'POST', body: { screen, name, params: current } }).then(() => (f.reload(), setSaving(false), setName('')))}>Save</Button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -235,12 +266,16 @@ function PeopleTab() {
 
 export default function DesignOps() {
   const api = useApi();
-  const [tab, setTab] = useState<TabKey>('actions');
+  const asked = new URLSearchParams(window.location.search).get('tab') as TabKey | null;
+  const [tab, setTab] = useState<TabKey>(asked && tabs.some((t) => t.key === asked) ? asked : 'actions');
   const ready = api.status === 'ready';
   return (
     <PhoneScreen>
       <AppHeader>
-        <RolePill to={paths.leadership}>Design Ops</RolePill>
+        <div className="row" style={{ gap: 6 }}>
+          <HeaderTools />
+          <RolePill to={paths.leadership}>Design Ops</RolePill>
+        </div>
       </AppHeader>
       <ScrollArea withNav>
         <PageTitle title={headings[tab]} sub={ready && api.me ? `${api.me.name} · ${api.me.roleLabel}` : undefined} />

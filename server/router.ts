@@ -17,6 +17,7 @@ import { cancel, complete, confirm, expireHolds, listAppointments, reassign, rec
 import { calendarAdapter, reconcileCalendar, syncPending } from './calendar';
 import { assignRecovery, commandCentre, historyEngine, recoveryQueue, targetCapacity } from './revenueCentre';
 import { exportReport, listRuns, runReport, type ReportKind } from './reports';
+import { deleteFilter, executive, listFilters, markRead, notifications, saveFilter, search } from './ux';
 import { ROLE_LABEL } from '../src/core/domain';
 import { ACTIONS, can } from '../src/core/permissions';
 
@@ -178,6 +179,16 @@ route('POST', '/api/calendar/reconcile', async (ctx) => {
   const to = new Date(ctx.now.getTime() + 60 * 86_400_000).toISOString();
   return json({ provider: cal.provider, ...(await reconcileCalendar(ctx.db, cal, { from, to, repair: b.repair === true })) });
 });
+
+// ── R7: search, saved filters, notification centre, executive overview ──
+route('GET', '/api/search', async (ctx, _p, u) => json(await search(ctx, u.searchParams.get('q') ?? '')));
+route('GET', '/api/filters', async (ctx, _p, u) => json(await listFilters(ctx, u.searchParams.get('screen') ?? '')));
+route('POST', '/api/filters', async (ctx) => json(await saveFilter(ctx, await body(ctx)), 201));
+route('DELETE', '/api/filters/:id', async (ctx, p) => json(await deleteFilter(ctx, Number(p.id))));
+route('GET', '/api/notifications', async (ctx) => json(await notifications(ctx)));
+route('POST', '/api/notifications/read-all', async (ctx) => json(await markRead(ctx, 'all')));
+route('POST', '/api/notifications/:id/read', async (ctx, p) => json(await markRead(ctx, Number(p.id))));
+route('GET', '/api/executive', async (ctx) => json(await executive(ctx)));
 
 // ── R4: Action Centre ──
 route('GET', '/api/actions', async (ctx, _p, u) =>

@@ -138,3 +138,10 @@ export const LotusArt = () => (
     <path d="M26 36c-9 2-14-1-17-5M26 36c9 2 14-1 17-5" />
   </svg>
 );
+
+export const SearchIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+  </Icon>
+);

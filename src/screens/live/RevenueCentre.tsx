@@ -218,3 +218,85 @@ export function ReportsView() {
     </div>
   );
 }
+
+type Exec = {
+  dataSources: string[];
+  business: { booked: number; received: number; outstanding: number; targetAchievementPct: number | null; atRisk: number; recoverable: number; blocked: number } | null;
+  operations: { activeDesigns: number; overdueDesigns: number; openReplyBreaches: number; openActions: number | null; overdueActions: number | null; actionsClosedOnTimePct: number | null };
+  clientExperience: { averageStars: number | null; ratings: number; nps: number | null; openEscalations: number };
+  designPerformance: { approved30d: number; onTimePct: number | null; firstDraftPct: number | null };
+  workforce: { artists: number; availableNow: number; overloaded: number; utilisationPct: number | null } | null;
+  decisions: { text: string; link: string }[];
+};
+
+function Tile({ title, children, to }: { title: string; children: React.ReactNode; to: string }) {
+  return (
+    <Link to={to} className="panel" style={{ display: 'block' }}>
+      <div className="muted" style={{ fontSize: 14, fontWeight: 600 }}>{title} →</div>
+      <div className="stack" style={{ gap: 4, marginTop: 8 }}>{children}</div>
+    </Link>
+  );
+}
+const Big = ({ children, color }: { children: React.ReactNode; color?: string }) => <div style={{ fontSize: 28, fontWeight: 700, color }}>{children}</div>;
+const Small = ({ children }: { children: React.ReactNode }) => <div className="muted" style={{ fontSize: 14 }}>{children}</div>;
+const pct = (v: number | null) => (v === null ? '—' : `${v}%`);
+
+/** Executive overview: six health areas and the decisions that need leadership. Each tile drills down. */
+export function ExecutiveView() {
+  const e = useApiData<Exec>('executive');
+  if (e.error) return <Notice>{e.error}</Notice>;
+  if (!e.data) return <div className="muted" role="status">Loading…</div>;
+  const x = e.data;
+  return (
+    <div className="stack" style={{ gap: 16 }}>
+      {x.dataSources.includes('simulated') && <SampleBadge>SIMULATED records · the structure is real, the numbers are not</SampleBadge>}
+      <section className="panel">
+        <h2 className="section-title">Decisions for you</h2>
+        {x.decisions.length === 0 && <div className="muted">Nothing needs a leadership decision right now.</div>}
+        {x.decisions.map((d) => (
+          <Link key={d.text} to={d.link} className="list-row" style={{ display: 'flex' }}>
+            <span style={{ fontSize: 16 }}>{d.text}</span>
+          </Link>
+        ))}
+      </section>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 12 }}>
+        {x.business && (
+          <Tile title="Business health" to="/leadership?view=revenue">
+            <Big>{pct(x.business.targetAchievementPct)}</Big>
+            <Small>of the M1 target to date · {inr(x.business.received)} received</Small>
+            <Small>{inr(x.business.atRisk)} at risk · {inr(x.business.recoverable)} recoverable</Small>
+          </Tile>
+        )}
+        <Tile title="Operational health" to={paths.ops}>
+          <Big color={x.operations.overdueDesigns ? 'var(--red-text)' : undefined}>{x.operations.overdueDesigns}</Big>
+          <Small>overdue designs of {x.operations.activeDesigns} active</Small>
+          <Small>{x.operations.openActions ?? '—'} open actions · {x.operations.overdueActions ?? '—'} overdue · {pct(x.operations.actionsClosedOnTimePct)} closed on time</Small>
+        </Tile>
+        <Tile title="Client experience" to="/leadership?view=nps">
+          <Big>{x.clientExperience.averageStars === null ? '—' : `${x.clientExperience.averageStars}/5`}</Big>
+          <Small>{x.clientExperience.ratings} ratings{x.clientExperience.nps === null ? '' : ` · NPS ${x.clientExperience.nps}`}</Small>
+          <Small>{x.clientExperience.openEscalations} open escalations · {x.operations.openReplyBreaches} reply breaches</Small>
+        </Tile>
+        <Tile title="Design performance" to={paths.ops}>
+          <Big>{pct(x.designPerformance.onTimePct)}</Big>
+          <Small>on time · {x.designPerformance.approved30d} approved in 30 days</Small>
+          <Small>{pct(x.designPerformance.firstDraftPct)} approved on the first draft</Small>
+        </Tile>
+        {x.workforce && (
+          <Tile title="Workforce capacity" to="/ops?tab=capacity">
+            <Big>{pct(x.workforce.utilisationPct)}</Big>
+            <Small>tattoo utilisation next 7 days · {x.workforce.availableNow} of {x.workforce.artists} free now</Small>
+            <Small>{x.workforce.overloaded} artist(s) over capacity</Small>
+          </Tile>
+        )}
+        {x.business && (
+          <Tile title="Revenue intelligence" to="/leadership?view=revenue">
+            <Big color="var(--orange-text)">{inr(x.business.blocked)}</Big>
+            <Small>blocked in designs not yet approved</Small>
+            <Small>{inr(x.business.outstanding)} outstanding in total</Small>
+          </Tile>
+        )}
+      </div>
+    </div>
+  );
+}

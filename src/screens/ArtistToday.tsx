@@ -10,6 +10,7 @@ import { formatWait, useInbox } from '../google/useInbox';
 import { isAuthError, useGoogleChat } from '../google/GoogleChatProvider';
 import { Link } from 'react-router-dom';
 import { paths } from '../routes';
+import { HeaderTools } from '../components/HeaderTools';
 import {
   AppHeader,
   BottomNav,
@@ -445,10 +446,14 @@ export default function ArtistToday() {
     <PhoneScreen>
       <AppHeader>
         <div className="row" style={{ gap: 6 }}>
-          <Link to={paths.chat} aria-label="Client chats" className="icon-btn">
-            <BellIcon />
-            <span style={{ position: 'absolute', top: 8, right: 9, width: 9, height: 9, borderRadius: '50%', background: 'var(--red)' }} />
-          </Link>
+          {api.status === 'ready' ? (
+            <HeaderTools />
+          ) : (
+            <Link to={paths.chat} aria-label="Client chats" className="icon-btn">
+              <BellIcon />
+              <span style={{ position: 'absolute', top: 8, right: 9, width: 9, height: 9, borderRadius: '50%', background: 'var(--red)' }} />
+            </Link>
+          )}
           <Link to={paths.studio} aria-label="Switch role" className="icon-btn">
             <UserCircleIcon />
           </Link>

@@ -1,14 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApi, useApiData } from '../api/ApiProvider';
 import { inr, type Summary } from '../api/types';
 import { LiveQualityView, LiveRevenueView } from './live/LiveRevenue';
-import { ReportsView } from './live/RevenueCentre';
+import { ExecutiveView, ReportsView } from './live/RevenueCentre';
+import { HeaderTools } from '../components/HeaderTools';
+import { ActionQueue } from '../components/ActionQueue';
+import { useSearchParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { paths } from '../routes';
 import { ConfirmButton, Notice, Segmented, Tag, toneColor, type Tone, SampleBadge, todayLabel } from '../components/ui';
 
-type View = 'ops' | 'revenue' | 'nps' | 'reports';
+type View = 'overview' | 'ops' | 'revenue' | 'nps' | 'reports';
 const views: { key: View; label: string }[] = [
+  { key: 'overview', label: 'Overview' },
   { key: 'ops', label: 'Design Ops' },
   { key: 'revenue', label: 'Revenue (ARI)' },
   { key: 'nps', label: 'Quality & NPS' },
@@ -113,7 +117,7 @@ function OpsView() {
     <div className="stack" style={{ gap: 24 }}>
       {sm && (
         <SampleBadge>
-          {`Numbers and pipeline from the design registry${sm.dataSource.some((d) => d !== 'live') ? ' · SIMULATED records' : ''} · "Needs attention" list is still sample`}
+          {`Numbers, pipeline and actions from the design registry and Action Centre${sm.dataSource.some((d) => d !== 'live') ? ' · SIMULATED records' : ''}`}
         </SampleBadge>
       )}
       <AutoGrid min={180}>
@@ -125,7 +129,7 @@ function OpsView() {
       <div className="panel-row">
         <section className="panel panel--main">
           <h2 className="section-title">Needs attention now</h2>
-          {urgent.map((u) => (
+          {sm ? <ActionQueue limit={4} /> : urgent.map((u) => (
             <div key={u.title} className="list-row">
               <span style={{ fontSize: 13 }}>
                 <Tag tone={u.tone}>{u.tag}</Tag>
@@ -261,23 +265,32 @@ function NpsView() {
 
 export default function Leadership() {
   const api = useApi();
-  const [view, setView] = useState<View>('ops');
+  const [params] = useSearchParams();
+  const asked = params.get('view') as View | null;
+  const [view, setView] = useState<View>(asked && views.some((v) => v.key === asked) ? asked : api.status === 'ready' ? 'overview' : 'ops');
+  const [chosen, setChosen] = useState(!!asked);
+  // Signed-in leadership lands on the overview once sign-in finishes, unless they already picked a view.
+  useEffect(() => {
+    if (api.status === 'ready' && !chosen) setView('overview');
+  }, [api.status, chosen]);
+  const pick = (v: View) => (setChosen(true), setView(v));
   return (
     <div className="desk">
       <div className="desk__inner">
         <header className="desk-header">
           <div className="row" style={{ gap: 28, flexWrap: 'wrap' }}>
             <div className="brand" style={{ fontSize: 26 }}>ALIENS.</div>
-            <Segmented options={views} value={view} onChange={setView} />
+            <Segmented options={views} value={view} onChange={pick} />
           </div>
           <div className="row muted" style={{ gap: 10, fontSize: 15 }}>
-            All studios · This week
+            {api.status === 'ready' && api.me ? (api.me.studios.includes('*') ? 'All studios' : api.me.clusters.length ? `Cluster ${api.me.clusters.join(', ')}` : api.me.studios.join(', ')) : 'All studios · This week'}
+            <HeaderTools />
             <Link to={paths.artist} className="role-pill" style={{ height: 40, padding: '0 16px' }}>Artist view</Link>
           </div>
         </header>
 
         <div>
-          <h1 style={{ fontSize: 36, fontWeight: 700, letterSpacing: -0.8 }}>Good evening. 3 things need you today.</h1>
+          <h1 style={{ fontSize: 36, fontWeight: 700, letterSpacing: -0.8 }}>{api.status === 'ready' && api.me ? `Hello, ${api.me.name.split(' ')[0]}.` : 'Good evening. 3 things need you today.'}</h1>
           <div className="muted" style={{ marginTop: 8, fontSize: 17 }}>{todayLabel()}</div>
           <div style={{ marginTop: 10 }}>
             <SampleBadge>
@@ -286,6 +299,7 @@ export default function Leadership() {
           </div>
         </div>
 
+        {view === 'overview' && (api.status === 'ready' ? <ExecutiveView /> : <Notice>Sign in for the organisation overview. It uses live records only.</Notice>)}
         {view === 'ops' && <OpsView />}
         {view === 'revenue' && (api.status === 'ready' && api.me?.can.view_financials ? <LiveRevenueView /> : <RevenueView />)}
         {view === 'nps' && (api.status === 'ready' ? <LiveQualityView /> : <NpsView />)}

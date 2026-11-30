@@ -15,6 +15,8 @@ import AdminHealth from './screens/AdminHealth';
 import DesignOps from './screens/DesignOps';
 import ArtistProfile from './screens/ArtistProfile';
 import CesLobby from './screens/CesLobby';
+import Search from './screens/Search';
+import Notifications from './screens/Notifications';
 
 const screens = [
   { to: paths.artist, title: 'Artist — My work today', role: 'Artist' },
@@ -73,6 +75,8 @@ export default function App() {
       <Route path={paths.health} element={<AdminHealth />} />
       <Route path={paths.ops} element={<DesignOps />} />
       <Route path={paths.lobby} element={<CesLobby />} />
+      <Route path={paths.search} element={<Search />} />
+      <Route path={paths.notifications} element={<Notifications />} />
       <Route path="/artists/:id" element={<ArtistProfile />} />
       <Route path="*" element={<ScreenIndex />} />
     </Routes>
