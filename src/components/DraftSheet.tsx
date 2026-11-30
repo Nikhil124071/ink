@@ -6,6 +6,7 @@ import { MicIcon } from './icons';
 export function DraftSheet({
   title,
   drafts,
+  note,
   loading,
   error,
   onSend,
@@ -14,6 +15,8 @@ export function DraftSheet({
 }: {
   title: string;
   drafts: string[];
+  /** Shown under the title, e.g. "Built-in rules: AI is paused until approval". */
+  note?: string | null;
   loading?: boolean;
   error?: string | null;
   onSend: (text: string) => Promise<void> | void;
@@ -31,8 +34,9 @@ export function DraftSheet({
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" onClick={(e) => e.stopPropagation()}>
         <div id="sheet-title" style={{ fontSize: 20, fontWeight: 700 }}>{title}</div>
         <div className="muted" style={{ fontSize: 15 }}>
-          {loading ? 'AI is reading the chat…' : 'AI wrote this for you. Pick one or speak your own.'}
+          {loading ? 'Reading the chat…' : 'Suggested replies. Pick one or speak your own.'}
         </div>
+        {note && !loading && <div style={{ fontSize: 13, color: 'var(--warn-text)' }}>{note}</div>}
         {error && <div style={{ fontSize: 15, color: 'var(--red-text)' }}>{error}</div>}
         {loading &&
           [0, 1, 2].map((i) => (

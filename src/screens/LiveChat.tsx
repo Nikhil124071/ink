@@ -163,7 +163,7 @@ export default function LiveChat() {
         )}
         {mood && (mood.label === 'Frustrated' || mood.label === 'Critical') && (
           <Notice style={{ fontSize: 13, lineHeight: 1.45, padding: '10px 12px' }}>
-            Only the team sees this · AI reads the client as {mood.label.toLowerCase()} ({mood.score}/100): {mood.reason}
+            Only the team sees this · {ai?.data?.provider === 'rules' ? 'Built-in rules read' : 'AI reads'} the client as {mood.label.toLowerCase()} ({mood.score}/100): {mood.reason}
           </Notice>
         )}
         <div ref={bottom} />
@@ -182,6 +182,7 @@ export default function LiveChat() {
         <DraftSheet
           title={`Reply in ${space?.displayName ?? 'this chat'}`}
           drafts={ai?.data?.drafts ?? []}
+          note={ai?.data?.note}
           loading={!!ai?.loading}
           error={ai?.error}
           onClose={() => setSheet(false)}

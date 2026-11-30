@@ -1,7 +1,7 @@
 import { ChatApiError } from './chatApi';
 
-export type Mood = { label: 'Happy' | 'Satisfied' | 'Neutral' | 'Frustrated' | 'Critical'; score: number; reason: string };
-export type Assist = { mood: Mood | null; drafts: string[] };
+export type Mood = { label: 'Happy' | 'Satisfied' | 'Neutral' | 'Frustrated' | 'Critical'; score: number; reason: string; confidence?: number };
+export type Assist = { mood: Mood | null; drafts: string[]; provider?: 'gemini' | 'anthropic' | 'rules' | 'none'; model?: string; note?: string | null };
 
 /** Thrown when the site has no server (e.g. the GitHub Pages copy): hide AI features. */
 export class AiUnavailable extends Error {}
