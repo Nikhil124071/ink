@@ -52,6 +52,7 @@ export default function LiveDesignRequest() {
   const [complexity, setComplexity] = useState<(typeof sizes)[number][0] | ''>('');
   const [urgency, setUrgency] = useState<(typeof urgencies)[number][0]>('normal');
   const [coverUp, setCoverUp] = useState(false);
+  const [multiSession, setMultiSession] = useState(false);
   const [value, setValue] = useState('');
   const [advance, setAdvance] = useState('');
   const [deadline, setDeadline] = useState('');
@@ -99,6 +100,7 @@ export default function LiveDesignRequest() {
           complexity,
           urgency,
           coverUp,
+          multiSession,
           tattooValue: Number(value) || 0,
           advanceReceived: Number(advance) || 0,
           designDeadline: deadline ? new Date(`${deadline}T21:30:00+05:30`).toISOString() : undefined,
@@ -224,6 +226,7 @@ export default function LiveDesignRequest() {
                   <Chip key={k} selected={urgency === k} onClick={() => setUrgency(k)}>{l}</Chip>
                 ))}
                 <Chip selected={coverUp} onClick={() => setCoverUp(!coverUp)}>Cover-up</Chip>
+                <Chip selected={multiSession} onClick={() => setMultiSession(!multiSession)}>Multi-session</Chip>
               </div>
             </Field>
 

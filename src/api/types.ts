@@ -10,6 +10,7 @@ export type DesignDto = {
   urgency: string;
   valueBand: string;
   coverUp: boolean;
+  multiSession?: boolean;
   designDeadline: string | null;
   stage: string;
   stageSince: string | null;

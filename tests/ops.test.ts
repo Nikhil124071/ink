@@ -122,7 +122,9 @@ describe('artist availability, schedules and skills', () => {
   });
   it('only artistry leaders validate skills', async () => {
     expect((await call('sm', 'PUT', '/api/artists/SIM-A001/skills', { skills: { Japanese: 4 } })).status).toBe(403);
-    expect((await call('designops', 'PUT', '/api/artists/SIM-A001/skills', { skills: { Japanese: 4, 'Cover-up': 3 } })).status).toBe(200);
+    expect((await call('designops', 'PUT', '/api/artists/SIM-A001/skills', { skills: { Japanese: 4, 'Cover-up': 3 } })).status).toBe(400); // evidence required
+    expect((await call('designops', 'PUT', '/api/artists/SIM-A001/skills', { skills: { Unicorns: 4 }, evidence: 'Portfolio review 2026-11' })).status).toBe(400); // not in catalogue
+    expect((await call('designops', 'PUT', '/api/artists/SIM-A001/skills', { skills: { Japanese: 4, 'Cover-up': 3 }, evidence: 'Portfolio review 2026-11 (simulated)' })).status).toBe(200);
     const one = (await call('sm', 'GET', '/api/artists')).body.find((x: { id: string }) => x.id === 'SIM-A001');
     expect(one.skills).toContainEqual({ skill: 'Japanese', level: 4, validated: true });
   });

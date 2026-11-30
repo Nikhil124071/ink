@@ -55,6 +55,7 @@ type DesignRow = {
   urgency: string;
   value_band: string;
   cover_up: boolean;
+  multi_session: boolean;
   tattoo_value: string;
   advance_received: string;
   design_deadline: string | null;
@@ -77,7 +78,7 @@ type DesignRow = {
 };
 
 const SELECT = `select d.id, d.studio_code, s.cluster_id, d.client_name, d.artist_id, a.name as artist_name, a.user_id as artist_user_id,
-  d.category, d.complexity, d.urgency, d.value_band, d.cover_up, d.tattoo_value, d.advance_received, d.design_deadline, d.stage,
+  d.category, d.complexity, d.urgency, d.value_band, d.cover_up, d.multi_session, d.tattoo_value, d.advance_received, d.design_deadline, d.stage,
   d.stage_since, d.approval_status, d.chat_space, d.last_client_message_at, d.last_artist_message_at, d.data_source, d.archived_at, d.created_at,
   d.brief, d.placement, d.brief_score, d.brief_gaps, d.approved_version, d.approved_at, to_char(d.tattoo_date,'YYYY-MM-DD') as tattoo_date
   from designs d join studios s on s.code = d.studio_code left join artists a on a.id = d.artist_id`;
@@ -102,6 +103,7 @@ function present(ctx: Ctx, r: DesignRow) {
     urgency: r.urgency,
     valueBand: r.value_band,
     coverUp: r.cover_up,
+    multiSession: r.multi_session,
     designDeadline: iso(r.design_deadline),
     stage: r.stage,
     stageSince: iso(r.stage_since),
@@ -173,6 +175,7 @@ export const CreateDesign = z.object({
   complexity: z.enum(['small', 'medium', 'large', 'complex']),
   urgency: z.enum(['normal', 'priority', 'express', 'escalated']).default('normal'),
   coverUp: z.boolean().default(false),
+  multiSession: z.boolean().default(false),
   tattooValue: z.number().min(0).max(10_000_000).default(0),
   advanceReceived: z.number().min(0).max(10_000_000).default(0),
   designDeadline: z.string().datetime().optional(),
@@ -218,10 +221,10 @@ async function insertDesign(ctx: Ctx, d: z.infer<typeof CreateDesign>, studio: {
     const bc = briefCheck(d.brief);
     await t.query(
       `insert into designs(id, studio_code, client_id, client_name, category, complexity, urgency, value_band, cover_up, placement, brief,
-         tattoo_value, advance_received, design_deadline, stage, waiting_on, request_key, data_source, created_by, brief_score, brief_gaps)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'request_raised','studio_manager',$15,$16,$17,$18,$19)`,
+         tattoo_value, advance_received, design_deadline, stage, waiting_on, request_key, data_source, created_by, brief_score, brief_gaps, multi_session)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'request_raised','studio_manager',$15,$16,$17,$18,$19,$20)`,
       [designId, studio.code, clientId, d.clientName, d.category, d.complexity, d.urgency, d.tattooValue >= 35000 ? 'high_value' : 'standard',
-        d.coverUp, d.placement ?? null, d.brief, d.tattooValue, d.advanceReceived, d.designDeadline ?? null, d.requestKey, source, ctx.user.id, bc.score, bc.gaps],
+        d.coverUp, d.placement ?? null, d.brief, d.tattooValue, d.advanceReceived, d.designDeadline ?? null, d.requestKey, source, ctx.user.id, bc.score, bc.gaps, d.multiSession],
     );
     await t.query(`insert into stage_history(design_id, from_stage, to_stage, by_user, reason) values ($1, null, 'request_raised', $2, 'Created')`, [designId, ctx.user.id]);
     return designId;
@@ -307,7 +310,7 @@ export async function recommendForDesign(ctx: Ctx, id: string) {
   assertCan(ctx.user, 'assign', { studioCode: r.studio_code, clusterId: r.cluster_id ?? undefined });
   const { list, loads } = await artistsAndLoads(ctx, r.studio_code);
   const recs = recommendArtists(
-    { studioCode: r.studio_code, category: r.category, complexity: r.complexity, urgency: r.urgency as never, valueBand: r.value_band as never, coverUp: r.cover_up },
+    { studioCode: r.studio_code, category: r.category, complexity: r.complexity, urgency: r.urgency as never, valueBand: r.value_band as never, coverUp: r.cover_up, multiSession: r.multi_session },
     list,
     loads,
     5,

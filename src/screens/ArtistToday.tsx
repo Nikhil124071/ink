@@ -110,7 +110,19 @@ function Thumb({ light, children }: { light?: boolean; children: React.ReactNode
 function TodayTab({ onSendUpdate, sent }: { onSendUpdate: () => void; sent: boolean }) {
   const { needReply } = useInbox();
   const counts = liveCounts(useMyDesigns().data);
-  const [status, setStatus] = useState<Status>('Available');
+  const [status, setLocalStatus] = useState<Status>('Available');
+  const api = useApi();
+  const [statusErr, setStatusErr] = useState<string | null>(null);
+  // Signed in as an artist: the choice is saved, so managers and CES see it on the live board.
+  const setStatus = (k: Status) => {
+    setLocalStatus(k);
+    const artistId = api.status === 'ready' ? api.me?.artistId : null;
+    if (!artistId) return;
+    const code = { Available: 'available', 'On tattoo': 'tattooing', Designing: 'designing', 'On break': 'break' }[k];
+    api
+      .call(`artists/${artistId}/status`, { method: 'POST', body: { status: code, minutes: k === 'On break' ? 30 : k === 'Available' ? undefined : 180 } })
+      .then(() => setStatusErr(null), (e: Error) => setStatusErr(e.message));
+  };
   const [meeraShared, setMeeraShared] = useState(false);
 
   return (
@@ -137,9 +149,8 @@ function TodayTab({ onSendUpdate, sent }: { onSendUpdate: () => void; sent: bool
           </button>
         ))}
       </div>
-      {status === 'On tattoo' && (
-        <Notice>AI is telling your clients you are on a tattoo and will reply soon. Your 2-hour timer keeps running.</Notice>
-      )}
+      {statusErr && <Notice>{statusErr}</Notice>}
+      {status === 'On tattoo' && <Notice>Your studio can see you are on a tattoo. Your 2-hour reply timer keeps running, so ask a colleague to cover urgent chats.</Notice>}
 
       <SampleBadge>
         {counts

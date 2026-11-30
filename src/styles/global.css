@@ -593,3 +593,94 @@ h2 {
     margin: 8px;
   }
 }
+
+/* ---------- R4: inputs, skill map, coverage grid ---------- */
+.input,
+.select {
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  padding: 0 14px;
+  font-size: 16px;
+  width: 100%;
+}
+.input:focus-visible,
+.select:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.skill-row {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) 2fr auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+}
+.skill-pips {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
+}
+.skill-pips span {
+  height: 10px;
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+.skill-pips span[data-on='verified'] {
+  background: var(--green);
+}
+.skill-pips span[data-on='unverified'] {
+  background: repeating-linear-gradient(45deg, var(--text-4) 0 3px, transparent 3px 6px);
+}
+.heat {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.heat table {
+  border-collapse: separate;
+  border-spacing: 3px;
+  font-size: 12px;
+}
+.heat th {
+  color: var(--text-3);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  padding: 2px 4px;
+}
+.heat thead th {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  height: 96px;
+  vertical-align: bottom;
+}
+.heat td {
+  min-width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  text-align: center;
+  font-weight: 700;
+  color: var(--text);
+}
+.heat td[data-v='0'] {
+  background: var(--surface-2);
+  color: var(--text-4);
+}
+.heat td[data-v='1'] {
+  background: var(--orange-bg);
+}
+.heat td[data-v='2'] {
+  background: #1f3a29;
+}
+.heat td[data-v='3'] {
+  background: #23573a;
+}
+.state-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}

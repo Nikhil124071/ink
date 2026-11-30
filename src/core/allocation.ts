@@ -32,7 +32,7 @@ export type Recommendation = {
   eligible: boolean;
 };
 
-type Request = Pick<Design, 'studioCode' | 'category' | 'complexity' | 'urgency' | 'valueBand' | 'coverUp'>;
+type Request = Pick<Design, 'studioCode' | 'category' | 'complexity' | 'urgency' | 'valueBand' | 'coverUp'> & { multiSession?: boolean };
 
 const LEVEL_RANK: Record<Artist['level'], number> = { intern: 1, junior: 2, senior: 3, expert: 4, pro: 5 };
 const MIN_LEVEL: Record<Complexity, number> = { small: 1, medium: 2, large: 3, complex: 4 };
@@ -93,6 +93,21 @@ export function recommendArtists(req: Request, artists: Artist[], loads: ArtistL
       if ((load.consecutiveWorkDays ?? 0) >= 6) {
         score -= 10;
         warnings.push(`${load.consecutiveWorkDays} working days in a row`);
+      }
+
+      // Multi-session work: the same artist must hold several sessions, so continuity and headroom matter.
+      if (req.multiSession) {
+        if (cross) {
+          score -= 6;
+          warnings.push('Multi-session tattoo: a cross-studio artist means repeated travel');
+        }
+        if (spare < effort * 1.5) warnings.push('Little headroom for a multi-session project');
+        else reasons.push('Has headroom for several sessions');
+      }
+      // Urgency: express and escalated work favour whoever can start soonest.
+      if ((req.urgency === 'express' || req.urgency === 'escalated') && spare >= effort) {
+        score += 5;
+        reasons.push(`Can start ${req.urgency} work now`);
       }
 
       if (cross) {

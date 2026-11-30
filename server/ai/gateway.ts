@@ -165,10 +165,31 @@ export type GatewayOpts = {
   env?: NodeJS.ProcessEnv;
 };
 
-async function spentTodayUsd(db: Db | null | undefined) {
-  if (!db) return 0;
-  const r = await db.query<{ usd: string | null }>(`select sum(cost_usd)::text usd from ai_usage where at >= date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'`);
-  return Number(r[0]?.usd ?? 0);
+const istDay = (ms: number) => new Date(ms + 330 * 60_000).toISOString().slice(0, 10);
+
+/**
+ * Atomic budget (R4). Before a paid call we RESERVE an amount with a conditional update; two
+ * parallel calls cannot both pass when only one fits, and the check constraint forbids overshoot.
+ * After the call the reservation is settled to the measured cost when the model's price is
+ * verified; otherwise the reservation is kept, which errs on the side of spending less.
+ */
+export async function reserveBudget(db: Db | null | undefined, now: number, limitUsd: number, amountUsd: number): Promise<boolean> {
+  if (!db) return true;
+  const day = istDay(now);
+  // Spend logged in ai_usage today is a floor (covers usage from before this table existed or a deploy).
+  await db.query(
+    `insert into ai_budget(day, limit_usd, spent_usd)
+       select $1::date, $2, least($2, coalesce(sum(cost_usd), 0)) from ai_usage
+        where at >= ($1::date)::timestamp at time zone 'Asia/Kolkata' and at < ($1::date + 1)::timestamp at time zone 'Asia/Kolkata'
+     on conflict (day) do update set spent_usd = greatest(ai_budget.spent_usd, excluded.spent_usd), limit_usd = greatest(excluded.limit_usd, greatest(ai_budget.spent_usd, excluded.spent_usd))`,
+    [day, limitUsd],
+  );
+  const r = await db.query(`update ai_budget set spent_usd = spent_usd + $2 where day = $1 and spent_usd + $2 <= limit_usd returning spent_usd`, [day, amountUsd]);
+  return r.length === 1;
+}
+async function settleBudget(db: Db | null | undefined, now: number, reservedUsd: number, actualUsd: number | null) {
+  if (!db || actualUsd === null) return;
+  await db.query(`update ai_budget set spent_usd = greatest(0, spent_usd - $2 + $3) where day = $1`, [istDay(now), reservedUsd, Math.min(actualUsd, reservedUsd)]).catch(() => undefined);
 }
 
 async function logUsage(db: Db | null | undefined, row: { provider: string; model: string; purpose: string; designId?: string; inT?: number; outT?: number; result: string }) {
@@ -190,7 +211,6 @@ export async function assist(turns: Turn[], opts: GatewayOpts): Promise<AssistOu
 
   if (opts.realClientData && env.AI_REAL_DATA_APPROVED !== 'true') return fallback('AI is paused for real client chats until the owner approves it. These suggestions come from built-in rules.');
   const limit = Number(env.AI_DAILY_LIMIT_USD ?? 5);
-  if ((await spentTodayUsd(opts.db)) >= limit) return fallback(`Today's AI budget ($${limit}) is used up. Built-in rules are answering until tomorrow.`);
 
   const order = (env.AI_PROVIDERS ?? 'gemini,anthropic').split(',').map((s) => s.trim());
   const all = opts.providers ?? [geminiProvider(env), anthropicProvider(env)];
@@ -200,10 +220,13 @@ export async function assist(turns: Turn[], opts: GatewayOpts): Promise<AssistOu
   const transcript = turns.map((t) => `[${t.at}] ${t.who}: ${t.text.slice(0, 2000)}`).join('\n');
   const call = { system: SYSTEM, user: `Current time: ${new Date(now).toISOString()}\n<chat>\n${transcript}\n</chat>`, timeoutMs: Number(env.AI_TIMEOUT_MS ?? 25_000) };
 
+  const reserve = Number(env.AI_RESERVE_USD ?? 0.05); // worst-case cost of one call, held until settled
   for (const p of chain) {
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (!(await reserveBudget(opts.db, now, limit, reserve))) return fallback(`Today's AI budget ($${limit}) is used up. Built-in rules are answering until tomorrow.`);
       try {
         const out = await p.assist(call);
+        await settleBudget(opts.db, now, reserve, PRICES[out.model] ? costUsd(out.model, out.inputTokens, out.outputTokens) : null);
         await logUsage(opts.db, { provider: p.name, model: out.model, purpose: opts.purpose, designId: opts.designId, inT: out.inputTokens, outT: out.outputTokens, result: 'ok' });
         return {
           ...out.result,
@@ -212,6 +235,7 @@ export async function assist(turns: Turn[], opts: GatewayOpts): Promise<AssistOu
           usage: { inputTokens: out.inputTokens, outputTokens: out.outputTokens, costUsd: PRICES[out.model] ? costUsd(out.model, out.inputTokens, out.outputTokens) : null },
         };
       } catch (e) {
+        await settleBudget(opts.db, now, reserve, 0); // a failed call costs nothing
         const retry = e instanceof RetryableError && attempt === 0;
         await logUsage(opts.db, { provider: p.name, model: p.model, purpose: opts.purpose, designId: opts.designId, result: retry ? 'retry' : 'error' });
         if (!retry) break;

@@ -3,7 +3,7 @@
  * local dev server, so production and development run the same code.
  */
 import { archiveDesign, assignDesign, changeStage, createDesign, getDesign, linkChatSpace, listDesigns, recommendForDesign, summary } from './designs';
-import { badRequest, endpoint, errorResponse, HttpError, json, notFound, type Ctx } from './http';
+import { badRequest, endpoint, errorResponse, json, notFound, rateLimit, type Ctx } from './http';
 import { clientDecision, clientFeedback, clientFile, clientView, fileForStaff, listAftercare, listVersions, qualityReview, QUALITY_CHECKS, shareVersion, updateAftercare, uploadVersion } from './journey';
 import { getDb } from './db';
 import { createRecoveryAction, importTargets, recoveryList, revenueHistory, revenueSummary, targetPlan, updateRecoveryAction } from './revenue';
@@ -11,6 +11,8 @@ import { crmAdapter } from './zoho/adapter';
 import { reconcile, syncCrm } from './zoho/sync';
 import { qualitySummary, ackEscalation, artistsBoard, health, listEscalations, myAlerts, reopenEscalation, resolveEscalation, ROOT_CAUSES, scorecard, setSchedule, setSkills, setStatus } from './ops';
 import type { Db } from './db';
+import { actionStats, getAction, listActions, refreshActions, updateAction } from './actions';
+import { addCatalogSkill, addCorrection, capacityMatrix, coverage, createTraining, listCatalog, listTraining, lobbyCheckin, lobbyList, lobbyUpdate, profile, redistributionPlan, trainingSummary, updateTraining, workforceForecast } from './artists';
 import { cancel, complete, confirm, expireHolds, listAppointments, recommendSlots, requestConfirmation, reschedule, reserve } from './appointments';
 import { ROLE_LABEL } from '../src/core/domain';
 import { ACTIONS, can } from '../src/core/permissions';
@@ -140,6 +142,38 @@ route('GET', '/api/quality/summary', async (ctx) => json(await qualitySummary(ct
 route('GET', '/api/admin/health', async (ctx) => json(await health(ctx)));
 route('GET', '/api/summary', async (ctx) => json(await summary(ctx)));
 
+// ── R4: Action Centre ──
+route('GET', '/api/actions', async (ctx, _p, u) =>
+  json(await listActions(ctx, { status: u.searchParams.get('status') ?? undefined, mine: flag(u, 'mine'), studio: u.searchParams.get('studio') ?? undefined, category: u.searchParams.get('category') ?? undefined, limit: Number(u.searchParams.get('limit') ?? 100) })),
+);
+route('POST', '/api/actions/refresh', async (ctx) => {
+  if (!['system_admin', 'design_ops_manager', 'director'].includes(ctx.user.role)) return json({ error: 'Not allowed.' }, 403);
+  return json(await refreshActions(ctx.db, ctx.now));
+});
+route('GET', '/api/actions/stats', async (ctx, _p, u) => json(await actionStats(ctx, { days: Number(u.searchParams.get('days') ?? 30) })));
+route('GET', '/api/actions/:id', async (ctx, p) => json(await getAction(ctx, p.id)));
+route('PATCH', '/api/actions/:id', async (ctx, p) => json(await updateAction(ctx, p.id, await body(ctx))));
+
+// ── R4: Artist Intelligence ──
+route('GET', '/api/skills/catalog', async (ctx) => json(await listCatalog(ctx)));
+route('POST', '/api/skills/catalog', async (ctx) => json(await addCatalogSkill(ctx, await body(ctx)), 201));
+route('GET', '/api/skills/coverage', async (ctx, _p, u) => json(await coverage(ctx, { studio: u.searchParams.get('studio') ?? undefined, days: Number(u.searchParams.get('days') ?? 90) })));
+route('GET', '/api/artists/:id/profile', async (ctx, p, u) => json(await profile(ctx, p.id, { days: Number(u.searchParams.get('days') ?? 90) })));
+route('POST', '/api/artists/:id/corrections', async (ctx, p) => json(await addCorrection(ctx, p.id, await body(ctx)), 201));
+route('GET', '/api/capacity', async (ctx, _p, u) => json(await capacityMatrix(ctx, { studio: u.searchParams.get('studio') ?? undefined, days: Number(u.searchParams.get('days') ?? 7) })));
+route('GET', '/api/capacity/redistribution', async (ctx, _p, u) => json(await redistributionPlan(ctx, { studio: u.searchParams.get('studio') ?? undefined })));
+route('GET', '/api/lobby', async (ctx, _p, u) => json(await lobbyList(ctx, { studio: u.searchParams.get('studio') ?? undefined })));
+route('POST', '/api/lobby', async (ctx) => {
+  const r = await lobbyCheckin(ctx, await body(ctx));
+  return json(r, r.created ? 201 : 200);
+});
+route('PATCH', '/api/lobby/:id', async (ctx, p) => json(await lobbyUpdate(ctx, Number(p.id), await body(ctx))));
+route('GET', '/api/workforce/forecast', async (ctx) => json(await workforceForecast(ctx)));
+route('GET', '/api/training', async (ctx, _p, u) => json(await listTraining(ctx, { artist: u.searchParams.get('artist') ?? undefined, studio: u.searchParams.get('studio') ?? undefined })));
+route('GET', '/api/training/summary', async (ctx) => json(await trainingSummary(ctx)));
+route('POST', '/api/training', async (ctx) => json(await createTraining(ctx, await body(ctx)), 201));
+route('PATCH', '/api/training/:id', async (ctx, p) => json(await updateTraining(ctx, Number(p.id), await body(ctx))));
+
 /** Every registered method + path, e.g. 'GET /api/designs/:id' (used by the deploy-coverage test). */
 export const ROUTES = () => routes.map((r) => `${r.method} ${r.pattern.source}`);
 
@@ -151,14 +185,7 @@ const publicRoutes: { method: string; pattern: RegExp; handler: PublicHandler }[
   { method: 'POST', pattern: /^\/api\/client\/([\w-]+)\/decision\/?$/, handler: async (db, t, r) => json(await clientDecision(db, t, await r.json().catch(() => ({})))) },
   { method: 'POST', pattern: /^\/api\/client\/([\w-]+)\/feedback\/?$/, handler: async (db, t, r) => json(await clientFeedback(db, t, await r.json().catch(() => ({})))) },
 ];
-const ipHits = new Map<string, { n: number; reset: number }>();
-function ipLimit(req: Request) {
-  const ip = (req.headers.get('x-forwarded-for') ?? 'local').split(',')[0].trim();
-  const now = Date.now();
-  const h = ipHits.get(ip);
-  if (!h || h.reset < now) return void ipHits.set(ip, { n: 1, reset: now + 60_000 });
-  if (++h.n > 30) throw new HttpError(429, 'Too many requests. Wait a minute.');
-}
+const clientIp = (req: Request) => (req.headers.get('x-forwarded-for') ?? 'local').split(',')[0].trim();
 
 /** Every public method + path (client links). */
 export const PUBLIC_ROUTES = () => publicRoutes.map((r) => `${r.method} ${r.pattern.source}`);
@@ -169,9 +196,10 @@ export async function handle(req: Request, opts: { db?: Db } = {}): Promise<Resp
   const pub = publicRoutes.find((r) => r.method === req.method && r.pattern.test(url.pathname));
   if (pub) {
     try {
-      ipLimit(req);
+      const db = opts.db ?? (await getDb());
+      await rateLimit(db, `ip:${clientIp(req)}`, 30);
       const token = url.pathname.match(pub.pattern)![1];
-      return await pub.handler(opts.db ?? (await getDb()), token, req);
+      return await pub.handler(db, token, req);
     } catch (e) {
       return errorResponse(e);
     }

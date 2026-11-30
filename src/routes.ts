@@ -12,4 +12,7 @@ export const paths = {
   design: (id: string) => `/designs/${id}`,
   client: '/c/:token',
   health: '/admin/health',
+  ops: '/ops',
+  lobby: '/ces/lobby',
+  artistProfile: (id: string) => `/artists/${encodeURIComponent(id)}`,
 } as const;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useApi } from '../api/ApiProvider';
 import { LiveAssign } from './StudioAssignLive';
 import { LiveAlertsTab, LiveStudioTab } from './live/LiveOps';
+import { ActionQueue } from '../components/ActionQueue';
 import { ConnectGoogleChat } from '../components/ConnectGoogleChat';
 import { createSpace, type ChatSpace } from '../google/chatApi';
 import { isAuthError, useGoogleChat } from '../google/GoogleChatProvider';
@@ -245,7 +246,16 @@ export default function StudioManager() {
         <div className="stack" style={{ gap: 12 }}>
           {tab === 'live' && (api.status === 'ready' ? <LiveStudioTab /> : <LiveTab />)}
           {tab === 'assign' && (api.status === 'ready' && api.me?.can.assign ? <LiveAssign /> : <AssignTab />)}
-          {tab === 'alerts' && (api.status === 'ready' ? <LiveAlertsTab /> : <AlertsTab />)}
+          {tab === 'alerts' &&
+            (api.status === 'ready' ? (
+              <>
+                <ActionQueue />
+                <div style={{ fontSize: 17, fontWeight: 700, marginTop: 8 }}>Escalations</div>
+                <LiveAlertsTab />
+              </>
+            ) : (
+              <AlertsTab />
+            ))}
         </div>
       </ScrollArea>
       <BottomNav tabs={tabs} active={tab} onChange={setTab} />

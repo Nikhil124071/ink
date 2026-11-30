@@ -224,20 +224,28 @@ export async function setSchedule(ctx: Ctx, id: string, input: unknown) {
   return { ok: true };
 }
 
-export async function setSkills(ctx: Ctx, id: string, input: { skills?: Record<string, number> }) {
+/**
+ * Manager validation of skill levels. Evidence is required (R4): no rating is recorded without
+ * a note of what it rests on (approved designs, portfolio review, assessment).
+ */
+export async function setSkills(ctx: Ctx, id: string, input: { skills?: Record<string, number>; evidence?: string; experienceYears?: Record<string, number>; trainingNeeded?: string[] }) {
   const a = await loadArtist(ctx, id);
   if (!SKILL_VALIDATORS.includes(ctx.user.role)) throw new HttpError(403, 'Only artistry leaders validate skills.');
   assertCan(ctx.user, 'edit', { studioCode: a.studio_code, clusterId: a.cluster_id ?? undefined });
   const entries = Object.entries(input.skills ?? {});
   if (!entries.length || entries.some(([k, v]) => !k.trim() || k.length > 40 || !Number.isInteger(v) || v < 0 || v > 5)) throw badRequest('Skills are 0–5 (0 removes a skill).');
+  if (entries.some(([, v]) => v > 0) && (input.evidence ?? '').trim().length < 10) throw badRequest('Say what the levels rest on (e.g. approved designs, portfolio review, assessment).');
+  const known = new Set((await ctx.db.query<{ skill: string }>(`select skill from skill_catalog where active`)).map((r) => r.skill));
+  const unknown = entries.map(([k]) => k).filter((k) => !known.has(k));
+  if (unknown.length) throw badRequest(`Not in the skill catalogue: ${unknown.join(', ')}. Add it to the catalogue first.`);
   await ctx.db.tx(async (t) => {
     for (const [skill, level] of entries) {
       if (level === 0) await t.query(`delete from artist_skills where artist_id = $1 and skill = $2`, [id, skill]);
       else
         await t.query(
-          `insert into artist_skills(artist_id, skill, level, validated_by, validated_at) values ($1,$2,$3,$4,now())
-           on conflict (artist_id, skill) do update set level = $3, validated_by = $4, validated_at = now()`,
-          [id, skill, level, ctx.user.id],
+          `insert into artist_skills(artist_id, skill, level, validated_by, validated_at, evidence, experience_years, training_needed) values ($1,$2,$3,$4,now(),$5,$6,$7)
+           on conflict (artist_id, skill) do update set level = $3, validated_by = $4, validated_at = now(), evidence = $5, experience_years = coalesce($6, artist_skills.experience_years), training_needed = $7`,
+          [id, skill, level, ctx.user.id, input.evidence!.trim().slice(0, 500), input.experienceYears?.[skill] ?? null, !!input.trainingNeeded?.includes(skill)],
         );
     }
   });
@@ -252,7 +260,7 @@ export async function setStatus(ctx: Ctx, id: string, input: { status?: string; 
   if (!['available', 'tattooing', 'designing', 'consultation', 'training', 'break'].includes(input.status ?? '')) throw badRequest('Unknown status.');
   const until = input.minutes ? new Date(ctx.now.getTime() + Math.min(input.minutes, 720) * 60_000).toISOString() : null;
   await ctx.db.query(`insert into artist_status(artist_id, status, starts_at, expected_end, source, updated_by) values ($1,$2,now(),$3,'manual',$4)`, [
-    id, input.status === 'break' ? 'available' : input.status, until, ctx.user.id,
+    id, input.status, until, ctx.user.id,
   ]);
   return { ok: true };
 }

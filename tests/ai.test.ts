@@ -81,6 +81,12 @@ describe('budget and usage', () => {
     expect(r.provider).toBe('rules');
     expect(r.note).toMatch(/budget/);
   });
+  it('parallel calls cannot overshoot the budget (atomic reservation)', async () => {
+    const later = NOW + 86_400_000; // a fresh day
+    const rs = await Promise.all(Array.from({ length: 6 }, () => assist(HAPPY, { db, realClientData: false, purpose: 't', providers: [ok('gemini')], now: later, env: env({ AI_DAILY_LIMIT_USD: '0.1', AI_RESERVE_USD: '0.05' }) })));
+    expect(rs.filter((r) => r.provider === 'gemini').length).toBe(2);
+    expect(rs.filter((r) => r.provider === 'rules').every((r) => /budget/.test(r.note ?? ''))).toBe(true);
+  });
   it('prices calls per model', () => {
     expect(costUsd('claude-opus-5-5', 1_000_000, 0)).toBe(4);
     expect(costUsd('claude-haiku-5-5', 0, 1_000_000)).toBe(0.5);

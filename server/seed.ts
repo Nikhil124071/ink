@@ -39,8 +39,13 @@ export async function seedSimulated(db: Db, opts: { designs?: number } = {}) {
          values ($1,(select id from users where email=$2),$3,$4,$5,$6,$7,$8,'simulated')`,
         [a.id, userId ?? null, a.name, a.studioCode, a.level, a.weeklyHours, a.weeklyOff, a.crossStudio],
       );
-      for (const [skill, level] of Object.entries(a.skills))
-        await t.query(`insert into artist_skills(artist_id,skill,level) values ($1,$2,$3) on conflict do nothing`, [a.id, skill, level]);
+      // About two in three fixture levels are marked verified so coverage and gap flows can be exercised;
+      // the evidence text says plainly that this is a simulated fixture, not an assessment.
+      for (const [i, [skill, level]] of Object.entries(a.skills).entries())
+        await t.query(
+          `insert into artist_skills(artist_id,skill,level,validated_at,evidence) values ($1,$2,$3,$4,$5) on conflict do nothing`,
+          [a.id, skill, level, (Number(a.id.slice(-3)) + i) % 3 === 0 ? null : new Date(0).toISOString(), (Number(a.id.slice(-3)) + i) % 3 === 0 ? null : 'Simulated fixture (not a real assessment)'],
+        );
     }
     for (const d of f.designs) {
       await t.query(`insert into clients(id,display_name,data_source) values ($1,$2,'simulated')`, [d.clientId, `Sim Client ${d.clientId.slice(-4)}`]);

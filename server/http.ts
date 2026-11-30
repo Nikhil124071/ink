@@ -63,14 +63,20 @@ export async function resolveUser(req: Request, db: Db): Promise<User> {
   return { id: u.id, email: u.email, name: u.name, role: u.role, studioCodes: u.studio_codes, clusterIds: u.cluster_ids, active: u.active };
 }
 
-// Simple per-instance rate limit: 120 requests a minute per user. Serverless instances do
-// not share memory, so this caps bursts per instance; a shared limiter can replace it later.
-const buckets = new Map<string, { n: number; reset: number }>();
-function rateLimit(key: string, limit = 120) {
-  const now = Date.now();
-  const b = buckets.get(key);
-  if (!b || b.reset < now) return void buckets.set(key, { n: 1, reset: now + 60_000 });
-  if (++b.n > limit) throw new HttpError(429, 'Too many requests. Wait a minute and try again.');
+/**
+ * Distributed rate limit: one counter row per key per minute in the shared database, so every
+ * serverless instance sees the same count (R4; replaces the per-instance memory map).
+ * The upsert is atomic, so concurrent requests cannot both slip under the limit.
+ */
+export async function rateLimit(db: Db, key: string, limit = 120, now = new Date()) {
+  const window = new Date(Math.floor(now.getTime() / 60_000) * 60_000).toISOString();
+  const r = await db.query<{ hits: number }>(
+    `insert into rate_limits(key, window_start, hits) values ($1, $2, 1)
+     on conflict (key, window_start) do update set hits = rate_limits.hits + 1 returning hits`,
+    [key, window],
+  );
+  if (Math.random() < 0.01) await db.query(`delete from rate_limits where window_start < now() - interval '10 minutes'`).catch(() => undefined);
+  if ((r[0]?.hits ?? 0) > limit) throw new HttpError(429, 'Too many requests. Wait a minute and try again.');
 }
 
 export function json(data: unknown, status = 200) {
@@ -92,7 +98,7 @@ export function endpoint(fn: (ctx: Ctx) => Promise<Response>, opts: { db?: Db } 
     try {
       const db = opts.db ?? (await getDb());
       const user = await resolveUser(req, db);
-      rateLimit(user.id);
+      await rateLimit(db, `user:${user.id}`);
       return await fn({ db, user, now: new Date(), req });
     } catch (e) {
       return errorResponse(e);

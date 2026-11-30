@@ -4,6 +4,7 @@ import { paths } from '../routes';
 import { useApi, useApiData } from '../api/ApiProvider';
 import { stageLabel, type DesignDto } from '../api/types';
 import { Button, Card, Notice, PageTitle, SampleBadge, Tag, type Tone } from '../components/ui';
+import { ActionQueue } from '../components/ActionQueue';
 
 const NEXT: Record<string, string[]> = {
   artist_assigned: ['briefing', 'in_progress'],
@@ -128,6 +129,9 @@ export function LiveNextActions() {
           {next && <Link to={paths.design(next.designId)} className="chip chip--sm">Open</Link>}
         </Card>
       )}
+      <div style={{ fontSize: 18, fontWeight: 700 }}>Needs you</div>
+      <ActionQueue limit={3} emptyText="Nobody is waiting on you." />
+      <div style={{ fontSize: 18, fontWeight: 700 }}>Designs due</div>
       {urgent.length === 0 && <div className="muted">Nothing urgent. Well done.</div>}
       {urgent.map((d) => {
         const t = designTag(d);

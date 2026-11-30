@@ -12,6 +12,9 @@ import RecoverBackend from './screens/RecoverBackend';
 import DesignDetail from './screens/DesignDetail';
 import ClientApproval from './screens/ClientApproval';
 import AdminHealth from './screens/AdminHealth';
+import DesignOps from './screens/DesignOps';
+import ArtistProfile from './screens/ArtistProfile';
+import CesLobby from './screens/CesLobby';
 
 const screens = [
   { to: paths.artist, title: 'Artist — My work today', role: 'Artist' },
@@ -19,6 +22,8 @@ const screens = [
   { to: paths.studio, title: 'Live studio', role: 'Studio Manager' },
   { to: paths.leadership, title: 'Command centre (ADI + ARI)', role: 'Leadership' },
   { to: paths.ces, title: 'New design request', role: 'CES' },
+  { to: paths.lobby, title: 'Lobby & consultation capacity', role: 'CES' },
+  { to: paths.ops, title: 'Design Ops command centre', role: 'Design Ops' },
   { to: paths.clients, title: 'Client happiness & risk', role: 'Cluster Manager' },
   { to: paths.aftercare, title: 'Aftercare & healing', role: 'Studio Manager' },
   { to: paths.health, title: 'System health', role: 'Administrator' },
@@ -66,6 +71,9 @@ export default function App() {
       <Route path="/designs/:id" element={<DesignDetail />} />
       <Route path={paths.client} element={<ClientApproval />} />
       <Route path={paths.health} element={<AdminHealth />} />
+      <Route path={paths.ops} element={<DesignOps />} />
+      <Route path={paths.lobby} element={<CesLobby />} />
+      <Route path="/artists/:id" element={<ArtistProfile />} />
       <Route path="*" element={<ScreenIndex />} />
     </Routes>
   );
