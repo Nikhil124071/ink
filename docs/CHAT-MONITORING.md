@@ -26,6 +26,19 @@ Nothing here is switched on. It needs a Workspace administrator's explicit autho
 - **Disabling monitoring (any one is enough):** remove `GOOGLE_SA_KEY` or `CHAT_MONITOR_EMAIL` in Vercel; or delete the DWD entry in Admin console; or suspend the monitor account; or remove it from a space to stop that one space.
 - **Unauthorised access prevention:** delegation is pinned to one client ID and three read-only scopes; the account sees only spaces it was added to; the job endpoint needs the secret; every run records results per space (`chat_sync`), visible on the System health screen.
 
+## Join tracking and the welcome message (R5)
+
+- **Join tracking** reads space membership (when the client joined) and needs a **fourth read-only scope**,
+  `https://www.googleapis.com/auth/chat.memberships.readonly`. It is a separate, optional approval:
+  the server requests it only when `CHAT_MEMBERSHIP_SCOPE=true`, which must be set **after** the administrator
+  adds the scope to the delegation (requesting an ungranted scope makes Google refuse the whole token).
+- **The welcome message is not posted by the system.** Posting as an app would need a write scope or a Chat app
+  with message-create permission. Instead, when a client joins, the artist gets an Action Centre item
+  ("Welcome message not sent", due within 2 hours); it closes automatically when the first staff message after
+  the join is seen. Text to use is in `WELCOME_TEXT` (`server/chat/sync.ts`). Automatic posting stays off until the
+  owner approves an app-posting design.
+- **Response tracking:** the last client and last staff message times are kept per space (`chat_sync`), times only.
+
 ## Alerts (no delegation needed)
 
 Breach alerts go to the studio's **staff-only** Chat space through that space's incoming webhook (`CHAT_WEBHOOKS`) and to the in-app Alerts screen. A webhook can post into one space and do nothing else; clients are never in those spaces. Webhook URLs are server secrets.

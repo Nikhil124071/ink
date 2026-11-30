@@ -13,6 +13,18 @@ import { addDays, earliestFeasibleDate, reversePlan, weekdayOf } from '../src/co
 import type { Db } from './db';
 import { audit, badRequest, HttpError, notFound, type Ctx } from './http';
 import { scheduleAftercare } from './journey';
+import { calendarAdapter, externalConflict, syncAppointment } from './calendar';
+
+/** Best effort: mirror the change to the calendar now; if it fails, the scheduled job retries. */
+async function afterChange(db: Db, id: string) {
+  const cal = calendarAdapter(db);
+  if (!cal) return;
+  try {
+    await syncAppointment(db, cal, id);
+  } catch {
+    /* recorded in calendar_links by syncAppointment; retried by syncPending */
+  }
+}
 
 const ACTIVE = ['reserved', 'pending_confirmation', 'confirmed'];
 /** Roles allowed to cancel a CONFIRMED appointment (old rule A13: not the Studio Manager). */
@@ -136,6 +148,7 @@ export async function expireHolds(db: Db, now = new Date()) {
   for (const r of rows) {
     await cancelTasks(db, r.id);
     await history(db, r.id, 'expire', 'reserved', 'expired', null, 'Reservation expired');
+    await afterChange(db, r.id); // C11: the calendar hold is released too
   }
   return { expired: rows.length };
 }
@@ -168,6 +181,11 @@ export async function reserve(ctx: Ctx, input: unknown) {
   assertCan(ctx.user, 'assign', { studioCode: design.studio_code, clusterId: design.cluster_id ?? undefined });
   await artistWorks(ctx.db, b.artistId, b.date);
   await expireHolds(ctx.db, ctx.now); // A17: an elapsed hold never blocks a new reservation
+  const cal = calendarAdapter(ctx.db);
+  if (cal) {
+    const busy = await externalConflict(ctx.db, cal, b.artistId, design.studio_code, s.toISOString(), e.toISOString()); // C6
+    if (busy) throw new HttpError(409, `The artist's calendar already has an event in that time (${busy.summary}).`);
+  }
 
   const id = `APT-${istDate(ctx.now).slice(2).replace(/-/g, '')}-${randomBytes(3).toString('hex').toUpperCase()}`;
   try {
@@ -187,6 +205,7 @@ export async function reserve(ctx: Ctx, input: unknown) {
     throw overlapMessage(err, b, b.artistId, b.station) ?? err; // A3, A4
   }
   await audit(ctx, 'appointment.reserve', id, 'ok');
+  await afterChange(ctx.db, id);
   return { created: true, appointment: present((await ctx.db.query<Row>(`select a.*, null as cluster_id from appointments a where id = $1`, [id]))[0]) };
 }
 
@@ -203,6 +222,7 @@ async function transition(ctx: Ctx, id: string, from: string[], to: string, acti
     await extra(t, fresh);
   });
   await audit(ctx, `appointment.${action}`, id, 'ok');
+  await afterChange(ctx.db, id);
   return present((await ctx.db.query<Row>(`select a.*, null as cluster_id from appointments a where id = $1`, [id]))[0]);
 }
 
@@ -254,11 +274,39 @@ export async function reschedule(ctx: Ctx, id: string, input: unknown) {
     return res.appointment;
   } catch (e) {
     // New slot failed: put the old appointment back as it was.
-    await ctx.db.query(`update appointments set state = $2 where id = $1`, [id, r.state]);
+    await ctx.db.query(`update appointments set state = $2, updated_at = now() where id = $1`, [id, r.state]);
+    await afterChange(ctx.db, id);
     await ctx.db.query(`update design_tasks set state = 'open' where appointment_id = $1 and state = 'cancelled'`, [id]);
     await history(ctx.db, id, 'reschedule_reverted', 'rescheduled', r.state, ctx.user.id);
     throw e;
   }
+}
+
+/** C9: give the appointment to another artist (same time). Overlap and schedule rules still apply. */
+export async function reassign(ctx: Ctx, id: string, input: { artistId?: string; reason?: string }) {
+  const r = await load(ctx, id);
+  assertCan(ctx.user, 'assign', { studioCode: r.studio_code, clusterId: r.cluster_id ?? undefined });
+  if (!ACTIVE.includes(r.state)) throw badRequest('Only an active appointment can be reassigned.');
+  if (!input.artistId || input.artistId === r.artist_id) throw badRequest('Choose a different artist.');
+  if (!input.reason?.trim()) throw badRequest('Give a reason for the change of artist.');
+  const date = istDate(new Date(r.starts_at));
+  await artistWorks(ctx.db, input.artistId, date);
+  const cal = calendarAdapter(ctx.db);
+  if (cal) {
+    const busy = await externalConflict(ctx.db, cal, input.artistId, r.studio_code, new Date(r.starts_at).toISOString(), new Date(r.ends_at).toISOString());
+    if (busy) throw new HttpError(409, `The new artist's calendar already has an event in that time (${busy.summary}).`);
+  }
+  try {
+    await ctx.db.tx(async (t) => {
+      await t.query(`update appointments set artist_id = $2, version = version + 1, updated_at = now() where id = $1`, [id, input.artistId]);
+      await history(t, id, 'reassign', r.state, r.state, ctx.user.id, `${r.artist_id} → ${input.artistId}: ${input.reason!.trim().slice(0, 150)}`);
+    });
+  } catch (err) {
+    throw overlapMessage(err, { date }, input.artistId) ?? err;
+  }
+  await audit(ctx, 'appointment.reassign', id, 'ok', { from: r.artist_id, to: input.artistId });
+  await afterChange(ctx.db, id);
+  return present((await ctx.db.query<Row>(`select a.*, null as cluster_id from appointments a where id = $1`, [id]))[0]);
 }
 
 export async function listAppointments(ctx: Ctx, q: { studio?: string; from?: string; to?: string; designId?: string; artistId?: string }) {

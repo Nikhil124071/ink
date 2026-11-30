@@ -48,6 +48,7 @@ export const CATEGORIES = {
   pending_approval: 'Pending design approval',
   quality_escalation: 'Quality escalation',
   aftercare_missed: 'Missed aftercare check-in',
+  welcome_pending: 'Welcome message not sent',
 } as const;
 
 const ACTIVE = `('artist_assigned','briefing','in_progress','first_draft_shared','client_feedback','revision')`;
@@ -165,6 +166,19 @@ export async function collectCandidates(db: Db, now: Date): Promise<Candidate[]>
     out.push({
       key: `aftercare:${c.id}`, category: 'aftercare_missed', severity: 'medium', ownerRole: 'studio_manager', studioCode: c.studio_code, designId: c.design_id, title: `Day ${c.day} aftercare check-in missed for ${c.design_id}`,
       nextAction: 'Contact the client and record how the tattoo is healing.', dueAt: new Date(now.getTime() + 86_400_000).toISOString(), evidence: [`Due ${c.due}`], operationalImpact: 'Missed aftercare raises complaint and touch-up risk.', dataSource: c.data_source,
+    });
+
+  // Client joined the design space but nobody has welcomed them (30 min grace).
+  const wel = await db.query<{ design_id: string; studio_code: string; artist_id: string | null; artist_user: string | null; client_joined_at: string; data_source: string }>(
+    `select c.design_id, d.studio_code, d.artist_id, a.user_id as artist_user, c.client_joined_at, d.data_source::text from chat_sync c join designs d on d.id = c.design_id left join artists a on a.id = d.artist_id
+      where c.welcome_status in ('pending','failed') and c.client_joined_at < $1 and d.archived_at is null`,
+    [new Date(now.getTime() - 30 * 60_000).toISOString()],
+  );
+  for (const w of wel)
+    out.push({
+      key: `welcome:${w.design_id}`, category: 'welcome_pending', severity: 'medium', ownerRole: w.artist_id ? 'artist' : 'studio_manager', ownerUser: w.artist_user, artistId: w.artist_id,
+      studioCode: w.studio_code, designId: w.design_id, title: `Client joined ${w.design_id} but has not been welcomed`, nextAction: 'Send the welcome message in the design space.',
+      dueAt: new Date(new Date(w.client_joined_at).getTime() + 2 * 3_600_000).toISOString(), evidence: [`Joined ${when(w.client_joined_at)}`, 'No staff message since'], operationalImpact: 'First impressions set the tone for the whole design.', dataSource: w.data_source,
     });
 
   const sys: Ctx = { db, user: SYSTEM, now, req: new Request('http://system/') };

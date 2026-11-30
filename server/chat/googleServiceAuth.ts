@@ -7,9 +7,15 @@
  *   CHAT_MONITOR_EMAIL   e.g. adi-monitor@yourdomain
  */
 import { createSign } from 'node:crypto';
-import type { Classify, FetchPage } from './sync';
+import type { Classify, FetchPage, ListMembers } from './sync';
 
-const SCOPES = ['https://www.googleapis.com/auth/chat.messages.readonly', 'https://www.googleapis.com/auth/chat.spaces.readonly', 'https://www.googleapis.com/auth/directory.readonly'];
+const BASE_SCOPES = ['https://www.googleapis.com/auth/chat.messages.readonly', 'https://www.googleapis.com/auth/chat.spaces.readonly', 'https://www.googleapis.com/auth/directory.readonly'];
+/**
+ * Join tracking needs a 4th read-only scope. It is requested ONLY when CHAT_MEMBERSHIP_SCOPE=true,
+ * i.e. after the administrator has added it to the delegation; requesting an ungranted scope would
+ * make Google refuse the whole token and stop all monitoring.
+ */
+export const scopes = (env = process.env) => [...BASE_SCOPES, ...(env.CHAT_MEMBERSHIP_SCOPE === 'true' ? ['https://www.googleapis.com/auth/chat.memberships.readonly'] : [])];
 let cached: { token: string; until: number } | null = null;
 
 export function monitorConfigured(env = process.env) {
@@ -21,7 +27,7 @@ async function accessToken(env = process.env): Promise<string> {
   const key = JSON.parse(env.GOOGLE_SA_KEY!) as { client_email: string; private_key: string };
   const now = Math.floor(Date.now() / 1000);
   const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: key.client_email, sub: env.CHAT_MONITOR_EMAIL, scope: SCOPES.join(' '), aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })}`;
+  const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: key.client_email, sub: env.CHAT_MONITOR_EMAIL, scope: scopes(env).join(' '), aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })}`;
   const sig = createSign('RSA-SHA256').update(unsigned).sign(key.private_key).toString('base64url');
   const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -59,3 +65,19 @@ export function googleClassifier(): Classify {
     return kind;
   };
 }
+
+/** Members of a space with join times (needs CHAT_MEMBERSHIP_SCOPE=true). */
+export const googleListMembers: ListMembers = async (space) => {
+  const out: { member: string; createTime: string; type?: string }[] = [];
+  let page: string | undefined;
+  do {
+    const q = new URLSearchParams({ pageSize: '100' });
+    if (page) q.set('pageToken', page);
+    const res = await fetch(`https://chat.googleapis.com/v1/${space}/members?${q}`, { headers: { Authorization: `Bearer ${await accessToken()}` } });
+    const body = (await res.json()) as { memberships?: { createTime: string; member?: { name?: string; type?: string } }[]; nextPageToken?: string; error?: { message?: string } };
+    if (!res.ok) throw new Error(`Chat members ${res.status}: ${body.error?.message ?? ''}`);
+    for (const m of body.memberships ?? []) if (m.member?.name) out.push({ member: m.member.name, createTime: m.createTime, type: m.member.type === 'BOT' ? 'BOT' : 'HUMAN' });
+    page = body.nextPageToken;
+  } while (page);
+  return out;
+};

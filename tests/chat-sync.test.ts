@@ -99,3 +99,47 @@ describe('scheduled run', () => {
     expect(calls.some((c) => c.space === 'spaces/S0')).toBe(false);
   });
 });
+
+describe('join tracking and welcome (R5)', () => {
+  const members = (joinedMinsAgo: number) => async () => [
+    { member: 'users/artist1', createTime: at(500), type: 'HUMAN' },
+    { member: 'users/client1', createTime: at(joinedMinsAgo), type: 'HUMAN' },
+    { member: 'users/app', createTime: at(500), type: 'BOT' },
+  ];
+  it('records when the client joined, once, and raises a welcome action if nobody greets them', async () => {
+    await link('SIM-DS0148', 'spaces/J');
+    const r = await syncSpace(db, 'SIM-DS0148', 'spaces/J', fakeChat({ 'spaces/J': [] }), classify, NOW, { listMembers: members(90) });
+    expect(r.joined).toBe(true);
+    const s = (await db.query<{ client_joined_at: string; welcome_status: string }>(`select client_joined_at, welcome_status from chat_sync where design_id = 'SIM-DS0148'`))[0];
+    expect(new Date(s.client_joined_at).toISOString()).toBe(at(90));
+    expect(s.welcome_status).toBe('pending');
+    const again = await syncSpace(db, 'SIM-DS0148', 'spaces/J', fakeChat({ 'spaces/J': [] }), classify, NOW, { listMembers: members(10) });
+    expect(again.joined).toBe(false); // first join time is kept
+    const { refreshActions } = await import('../server/actions');
+    await refreshActions(db, NOW);
+    expect((await db.query(`select 1 from actions where design_id = 'SIM-DS0148' and category = 'welcome_pending' and status = 'open'`)).length).toBe(1);
+  });
+  it('counts the first staff message after the join as the welcome; the action then clears', async () => {
+    const data = { 'spaces/J': [msg('spaces/J', 1, 60, 'staff')] };
+    await syncSpace(db, 'SIM-DS0148', 'spaces/J', fakeChat(data), classify, NOW, { listMembers: members(90) });
+    expect((await db.query<{ welcome_status: string }>(`select welcome_status from chat_sync where design_id = 'SIM-DS0148'`))[0].welcome_status).toBe('posted');
+    const { refreshActions } = await import('../server/actions');
+    await refreshActions(db, NOW);
+    expect((await db.query<{ status: string }>(`select status from actions where design_id = 'SIM-DS0148' and category = 'welcome_pending'`))[0].status).toBe('auto_resolved');
+  });
+  it('posts automatically only when app posting is approved', async () => {
+    await link('SIM-DS0149', 'spaces/K');
+    const posted: string[] = [];
+    const post = async (space: string) => void posted.push(space);
+    await syncSpace(db, 'SIM-DS0149', 'spaces/K', fakeChat({}), classify, NOW, { listMembers: members(5), postWelcome: post, welcomeApproved: false });
+    expect(posted).toEqual([]);
+    await syncSpace(db, 'SIM-DS0149', 'spaces/K', fakeChat({}), classify, NOW, { listMembers: members(5), postWelcome: post, welcomeApproved: true });
+    expect(posted).toEqual(['spaces/K']);
+  });
+  it('requests the membership scope only when the administrator has granted it', async () => {
+    const { scopes } = await import('../server/chat/googleServiceAuth');
+    expect(scopes({} as NodeJS.ProcessEnv)).toHaveLength(3);
+    expect(scopes({ CHAT_MEMBERSHIP_SCOPE: 'true' } as NodeJS.ProcessEnv)).toContain('https://www.googleapis.com/auth/chat.memberships.readonly');
+    expect(scopes({ CHAT_MEMBERSHIP_SCOPE: 'true' } as NodeJS.ProcessEnv).every((s) => s.endsWith('.readonly'))).toBe(true);
+  });
+});

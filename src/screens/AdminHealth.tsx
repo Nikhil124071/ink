@@ -9,6 +9,8 @@ type Health = {
   escalations: { open: number; overdue: number };
   crm: { mode: string; checkpoints: { module: string; status: string; last_run: string | null; last_error: string | null }[]; lastReconciliation: { checked: number; missingInAdi: number; missingInCrm: number; mismatched: number } | null };
   ai: { providers: string[]; realClientDataApproved: boolean; dailyLimitUsd: number; today: string | null; month: string | null; errors: number };
+  calendar: { mode: string; writesOnlyToTestCalendar: boolean; linked: number; failing: number; last: string | null };
+  actions: { open: number; overdue: number };
   security: { denied24h: number };
   version: string;
 };
@@ -61,6 +63,18 @@ export default function AdminHealth() {
                 <Row key={c.module} label={`${c.module} sync`} value={c.status} tone={c.status === 'ok' ? 'green' : 'red'} />
               ))}
               {x.crm.lastReconciliation && <Row label="Last reconciliation" value={`${x.crm.lastReconciliation.mismatched} mismatches of ${x.crm.lastReconciliation.checked}`} />}
+            </Card>
+            <Card className="stack" style={{ gap: 8 }}>
+              <strong>Calendar</strong>
+              <Row label="Mode" value={x.calendar.mode === 'google' ? 'Google Calendar' : x.calendar.mode === 'sim' ? 'SIMULATED calendar' : 'Off'} tone={x.calendar.mode === 'google' ? 'green' : 'orange'} />
+              <Row label="Writes to" value={x.calendar.writesOnlyToTestCalendar ? 'Test calendar only' : 'Operational calendars (approved)'} />
+              <Row label="Appointments on a calendar" value={x.calendar.linked} />
+              <Row label="Failing to sync" value={x.calendar.failing} tone={x.calendar.failing ? 'red' : 'green'} />
+            </Card>
+            <Card className="stack" style={{ gap: 8 }}>
+              <strong>Action Centre</strong>
+              <Row label="Open actions" value={x.actions.open} />
+              <Row label="Overdue" value={x.actions.overdue} tone={x.actions.overdue ? 'orange' : 'green'} />
             </Card>
             <Card className="stack" style={{ gap: 8 }}>
               <strong>AI</strong>

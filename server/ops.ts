@@ -329,6 +329,14 @@ export async function health(ctx: Ctx) {
       checkpoints: await ctx.db.query(`select module, status, last_run, last_error from sync_checkpoints order by module`),
       lastReconciliation: await q(`select run_at, checked, missing_in_adi as "missingInAdi", missing_in_crm as "missingInCrm", mismatched from reconciliation_runs order by id desc limit 1`),
     },
+    calendar: {
+      mode: env.CALENDAR_MODE ?? (env.NODE_ENV === 'production' || env.APP_ENV === 'production' ? 'off' : 'sim'),
+      writesOnlyToTestCalendar: env.CALENDAR_WRITE_APPROVED !== 'true',
+      ...(await q<{ linked: number; failing: number; last: string | null }>(
+        `select count(*) filter (where external_id is not null)::int as linked, count(*) filter (where last_error is not null)::int as failing, max(synced_at)::text as last from calendar_links`,
+      )),
+    },
+    actions: await q<{ open: number; overdue: number }>(`select count(*) filter (where status in ('open','in_progress'))::int as open, count(*) filter (where status in ('open','in_progress') and due_at < now())::int as overdue from actions`),
     ai: {
       providers: (env.AI_PROVIDERS ?? 'gemini,anthropic').split(',').filter((p) => (p === 'gemini' && env.GEMINI_API_KEY) || (p === 'anthropic' && env.ANTHROPIC_API_KEY)),
       realClientDataApproved: env.AI_REAL_DATA_APPROVED === 'true',

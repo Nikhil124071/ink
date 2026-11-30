@@ -16,9 +16,54 @@ export type FetchPage = (space: string, opts: { after?: string; pageToken?: stri
 /** Decides whether a Chat user is staff (Workspace) or the client. */
 export type Classify = (chatUserId: string) => Promise<'staff' | 'client'>;
 
-export type SpaceResult = { designId: string; newMessages: number; breached: boolean; escalated: boolean; error?: string };
+export type SpaceResult = { designId: string; newMessages: number; breached: boolean; escalated: boolean; joined?: boolean; error?: string };
+/** Space members with their join time (spaces.members.list; read-only membership scope). */
+export type ListMembers = (space: string) => Promise<{ member: string; createTime: string; type?: string }[]>;
+/** Posts the welcome message as an app. Only used when the owner has approved app posting. */
+export type PostWelcome = (space: string, text: string) => Promise<void>;
+export type SyncOpts = { listMembers?: ListMembers; postWelcome?: PostWelcome; welcomeApproved?: boolean };
 
-export async function syncSpace(db: Db, designId: string, space: string, fetchPage: FetchPage, classify: Classify, now = new Date()): Promise<SpaceResult> {
+export const WELCOME_TEXT =
+  'Welcome to your design space at Aliens Tattoo. Your artist will share updates and drafts here. We reply within 2 working hours (10:00–21:30). Reply here any time with ideas or questions.';
+
+/**
+ * Join tracking and the welcome workflow (old Joins tab). The first client member's join time
+ * is recorded once. If app posting is approved, the welcome is posted automatically; otherwise
+ * the artist is asked to send it (an Action Centre item) and it counts as done when the first
+ * staff message after the join appears.
+ */
+async function trackJoin(db: Db, designId: string, space: string, classify: Classify, opts: SyncOpts, now: Date) {
+  const st = (await db.query<{ client_joined_at: string | null; welcome_status: string | null; last_staff_reply_at: string | null }>(`select client_joined_at, welcome_status, last_staff_reply_at from chat_sync where design_id = $1`, [designId]))[0];
+  let joinedNow = false;
+  if (!st?.client_joined_at && opts.listMembers) {
+    const members = await opts.listMembers(space);
+    const clients: string[] = [];
+    for (const m of members) if (m.type !== 'BOT' && (await classify(m.member)) === 'client') clients.push(m.createTime);
+    const first = clients.sort()[0];
+    if (first) {
+      await db.query(`update chat_sync set client_joined_at = $2, welcome_due_at = $2, welcome_status = 'pending' where design_id = $1 and client_joined_at is null`, [designId, first]);
+      joinedNow = true;
+    }
+  }
+  const cur = (await db.query<{ client_joined_at: string | null; welcome_status: string | null; last_staff_reply_at: string | null }>(`select client_joined_at, welcome_status, last_staff_reply_at from chat_sync where design_id = $1`, [designId]))[0];
+  if (cur?.client_joined_at && cur.welcome_status === 'pending') {
+    const joined = new Date(cur.client_joined_at).getTime();
+    if (cur.last_staff_reply_at && new Date(cur.last_staff_reply_at).getTime() >= joined) {
+      await db.query(`update chat_sync set welcome_status = 'posted', welcome_posted_at = $2 where design_id = $1`, [designId, cur.last_staff_reply_at]);
+    } else if (opts.welcomeApproved && opts.postWelcome) {
+      try {
+        await opts.postWelcome(space, WELCOME_TEXT);
+        await db.query(`update chat_sync set welcome_status = 'posted', welcome_posted_at = $2 where design_id = $1`, [designId, now.toISOString()]);
+      } catch (e) {
+        await db.query(`update chat_sync set welcome_status = 'failed', last_error = $2 where design_id = $1`, [designId, (e as Error).message.slice(0, 200)]);
+      }
+    }
+  }
+  return joinedNow;
+}
+
+
+export async function syncSpace(db: Db, designId: string, space: string, fetchPage: FetchPage, classify: Classify, now = new Date(), opts: SyncOpts = {}): Promise<SpaceResult> {
   const state = (await db.query<{ latest_message_at: string | null; last_message_name: string | null }>(`select latest_message_at, last_message_name from chat_sync where design_id = $1`, [designId]))[0];
   const after = state?.latest_message_at ? new Date(state.latest_message_at).toISOString() : undefined;
   let pageToken: string | undefined;
@@ -56,12 +101,14 @@ export async function syncSpace(db: Db, designId: string, space: string, fetchPa
     [designId, lastClient ?? null, lastStaff ?? null],
   ))[0];
   await db.query(
-    `insert into chat_sync(design_id, space, last_synced_at, latest_message_at, last_message_name, messages_seen, status, last_error, failures)
-     values ($1,$2,$3,$4,$5,$6,'ok',null,0)
+    `insert into chat_sync(design_id, space, last_synced_at, latest_message_at, last_message_name, messages_seen, status, last_error, failures, last_client_reply_at, last_staff_reply_at)
+     values ($1,$2,$3,$4,$5,$6,'ok',null,0,$7,$8)
      on conflict (design_id) do update set last_synced_at = $3, latest_message_at = coalesce($4, chat_sync.latest_message_at),
-       last_message_name = coalesce($5, chat_sync.last_message_name), messages_seen = chat_sync.messages_seen + $6, status = 'ok', last_error = null, failures = 0`,
-    [designId, space, now.toISOString(), latest ?? null, latestName ?? null, count],
+       last_message_name = coalesce($5, chat_sync.last_message_name), messages_seen = chat_sync.messages_seen + $6, status = 'ok', last_error = null, failures = 0,
+       last_client_reply_at = greatest(chat_sync.last_client_reply_at, $7::timestamptz), last_staff_reply_at = greatest(chat_sync.last_staff_reply_at, $8::timestamptz)`,
+    [designId, space, now.toISOString(), latest ?? null, latestName ?? null, count, lastClient ?? null, lastStaff ?? null],
   );
+  const joined = await trackJoin(db, designId, space, classify, opts, now);
 
   const iso = (v: string | null) => (v ? new Date(v).toISOString() : undefined);
   const sla = assessReply(iso(d.last_client_message_at), iso(d.last_artist_message_at), now.getTime());
@@ -96,7 +143,7 @@ export async function syncSpace(db: Db, designId: string, space: string, fetchPa
       escalated = true;
     }
   }
-  return { designId, newMessages: count, breached: sla.status === 'breached', escalated };
+  return { designId, newMessages: count, breached: sla.status === 'breached', escalated, joined };
 }
 
 /**
@@ -104,7 +151,7 @@ export async function syncSpace(db: Db, designId: string, space: string, fetchPa
  * the time budget is used. The next run continues where this one stopped, so all spaces
  * are covered however many there are.
  */
-export async function runChatSync(db: Db, fetchPage: FetchPage, classify: Classify, opts: { budgetMs?: number; now?: Date } = {}) {
+export async function runChatSync(db: Db, fetchPage: FetchPage, classify: Classify, opts: { budgetMs?: number; now?: Date } & SyncOpts = {}) {
   const started = Date.now();
   const budget = opts.budgetMs ?? 45_000;
   const due = await db.query<{ id: string; chat_space: string }>(
@@ -116,7 +163,7 @@ export async function runChatSync(db: Db, fetchPage: FetchPage, classify: Classi
   for (const row of due) {
     if (Date.now() - started > budget) break;
     try {
-      results.push(await syncSpace(db, row.id, row.chat_space, fetchPage, classify, opts.now));
+      results.push(await syncSpace(db, row.id, row.chat_space, fetchPage, classify, opts.now, opts));
     } catch (e) {
       const msg = (e as Error).message.slice(0, 300);
       await db.query(
@@ -127,5 +174,5 @@ export async function runChatSync(db: Db, fetchPage: FetchPage, classify: Classi
       results.push({ designId: row.id, newMessages: 0, breached: false, escalated: false, error: msg });
     }
   }
-  return { registered: due.length, synced: results.filter((r) => !r.error).length, failed: results.filter((r) => r.error).length, escalations: results.filter((r) => r.escalated).length };
+  return { registered: due.length, joined: results.filter((r) => r.joined).length, synced: results.filter((r) => !r.error).length, failed: results.filter((r) => r.error).length, escalations: results.filter((r) => r.escalated).length };
 }

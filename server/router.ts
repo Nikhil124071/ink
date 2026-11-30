@@ -13,7 +13,8 @@ import { qualitySummary, ackEscalation, artistsBoard, health, listEscalations, m
 import type { Db } from './db';
 import { actionStats, getAction, listActions, refreshActions, updateAction } from './actions';
 import { addCatalogSkill, addCorrection, capacityMatrix, coverage, createTraining, listCatalog, listTraining, lobbyCheckin, lobbyList, lobbyUpdate, profile, redistributionPlan, trainingSummary, updateTraining, workforceForecast } from './artists';
-import { cancel, complete, confirm, expireHolds, listAppointments, recommendSlots, requestConfirmation, reschedule, reserve } from './appointments';
+import { cancel, complete, confirm, expireHolds, listAppointments, reassign, recommendSlots, requestConfirmation, reschedule, reserve } from './appointments';
+import { calendarAdapter, reconcileCalendar, syncPending } from './calendar';
 import { ROLE_LABEL } from '../src/core/domain';
 import { ACTIONS, can } from '../src/core/permissions';
 
@@ -95,6 +96,7 @@ route('POST', '/api/appointments/:id/request-confirmation', async (ctx, p) => js
 route('POST', '/api/appointments/:id/confirm', async (ctx, p) => json(await confirm(ctx, p.id, (await body(ctx)).evidence)));
 route('POST', '/api/appointments/:id/cancel', async (ctx, p) => json(await cancel(ctx, p.id, (await body(ctx)).reason)));
 route('POST', '/api/appointments/:id/complete', async (ctx, p) => json(await complete(ctx, p.id)));
+route('POST', '/api/appointments/:id/reassign', async (ctx, p) => json(await reassign(ctx, p.id, await body(ctx))));
 route('POST', '/api/appointments/:id/reschedule', async (ctx, p) => json(await reschedule(ctx, p.id, await body(ctx))));
 route('POST', '/api/appointments/expire', async (ctx) => {
   if (!['system_admin', 'design_ops_manager'].includes(ctx.user.role)) return json({ error: 'Not allowed.' }, 403);
@@ -141,6 +143,23 @@ route('GET', '/api/artists/:id/scorecard', async (ctx, p) => json(await scorecar
 route('GET', '/api/quality/summary', async (ctx) => json(await qualitySummary(ctx)));
 route('GET', '/api/admin/health', async (ctx) => json(await health(ctx)));
 route('GET', '/api/summary', async (ctx) => json(await summary(ctx)));
+
+// ── R5: calendar synchronisation (administrators) ──
+const CAL_OPS = ['system_admin', 'design_ops_manager'];
+route('POST', '/api/calendar/sync', async (ctx) => {
+  if (!CAL_OPS.includes(ctx.user.role)) return json({ error: 'Not allowed.' }, 403);
+  const cal = calendarAdapter(ctx.db);
+  return json(cal ? { provider: cal.provider, ...(await syncPending(ctx.db, cal)) } : { provider: 'off' });
+});
+route('POST', '/api/calendar/reconcile', async (ctx) => {
+  if (!CAL_OPS.includes(ctx.user.role)) return json({ error: 'Not allowed.' }, 403);
+  const b = await body(ctx);
+  const cal = calendarAdapter(ctx.db);
+  if (!cal) return json({ provider: 'off' });
+  const from = new Date(ctx.now.getTime() - 7 * 86_400_000).toISOString();
+  const to = new Date(ctx.now.getTime() + 60 * 86_400_000).toISOString();
+  return json({ provider: cal.provider, ...(await reconcileCalendar(ctx.db, cal, { from, to, repair: b.repair === true })) });
+});
 
 // ── R4: Action Centre ──
 route('GET', '/api/actions', async (ctx, _p, u) =>
