@@ -9,6 +9,7 @@ import { getDb } from './db';
 import { createRecoveryAction, importTargets, recoveryList, revenueHistory, revenueSummary, targetPlan, updateRecoveryAction } from './revenue';
 import { crmAdapter } from './zoho/adapter';
 import { reconcile, syncCrm } from './zoho/sync';
+import { ackEscalation, artistsBoard, health, listEscalations, myAlerts, reopenEscalation, resolveEscalation, ROOT_CAUSES, scorecard, setSchedule, setSkills, setStatus } from './ops';
 import type { Db } from './db';
 import { cancel, complete, confirm, expireHolds, listAppointments, recommendSlots, requestConfirmation, reschedule, reserve } from './appointments';
 import { ROLE_LABEL } from '../src/core/domain';
@@ -123,6 +124,18 @@ route('POST', '/api/crm/reconcile', async (ctx) => {
   if (!CRM_OPERATORS.includes(ctx.user.role)) return json({ error: 'Not allowed.' }, 403);
   return json(await reconcile(ctx.db));
 });
+route('GET', '/api/escalations', async (ctx, _p, u) => json(await listEscalations(ctx, { status: u.searchParams.get('status') ?? undefined })));
+route('GET', '/api/escalations/root-causes', async () => json(ROOT_CAUSES));
+route('POST', '/api/escalations/:id/ack', async (ctx, p) => json(await ackEscalation(ctx, Number(p.id))));
+route('POST', '/api/escalations/:id/resolve', async (ctx, p) => json(await resolveEscalation(ctx, Number(p.id), await body(ctx))));
+route('POST', '/api/escalations/:id/reopen', async (ctx, p) => json(await reopenEscalation(ctx, Number(p.id), (await body(ctx)).note)));
+route('GET', '/api/alerts', async (ctx) => json(await myAlerts(ctx)));
+route('GET', '/api/artists', async (ctx, _p, u) => json(await artistsBoard(ctx, { studio: u.searchParams.get('studio') ?? undefined, days: Number(u.searchParams.get('days') ?? 7) })));
+route('PUT', '/api/artists/:id/schedule', async (ctx, p) => json(await setSchedule(ctx, p.id, await body(ctx))));
+route('PUT', '/api/artists/:id/skills', async (ctx, p) => json(await setSkills(ctx, p.id, await body(ctx))));
+route('POST', '/api/artists/:id/status', async (ctx, p) => json(await setStatus(ctx, p.id, await body(ctx))));
+route('GET', '/api/artists/:id/scorecard', async (ctx, p) => json(await scorecard(ctx, p.id)));
+route('GET', '/api/admin/health', async (ctx) => json(await health(ctx)));
 route('GET', '/api/summary', async (ctx) => json(await summary(ctx)));
 
 /** Every registered method + path, e.g. 'GET /api/designs/:id' (used by the deploy-coverage test). */

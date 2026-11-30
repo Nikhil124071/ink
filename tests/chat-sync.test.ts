@@ -62,8 +62,8 @@ describe('single space', () => {
   });
   it('never duplicates the escalation or notification on later runs', async () => {
     await syncSpace(db, 'SIM-DS0001', 'spaces/A', fakeChat({}), classify, NOW);
-    const n = await db.query<{ n: number }>(`select count(*)::int n from notifications where design_id = 'SIM-DS0001'`);
-    expect(n[0].n).toBe(1);
+    const n = await db.query<{ to_role: string | null }>(`select to_role from notifications where design_id = 'SIM-DS0001' and status <> 'marker' order by to_role`);
+    expect(n.map((x) => x.to_role).sort()).toEqual(['artist', 'design_ops_manager', 'studio_manager']); // exactly these, once each
   });
   it('stops the alarm once a person replies', async () => {
     await link('SIM-DS0002', 'spaces/B');

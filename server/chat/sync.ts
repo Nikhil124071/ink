@@ -69,7 +69,7 @@ export async function syncSpace(db: Db, designId: string, space: string, fetchPa
   if (sla.status === 'breached') {
     const dedupe = `${designId}:reply_breach:${iso(d.last_client_message_at)}`;
     const inserted = await db.query<{ id: number }>(
-      `insert into notifications(channel, kind, design_id, dedupe_key, status) values ('chat','reply_breach',$1,$2,'queued') on conflict (dedupe_key) do nothing returning id`,
+      `insert into notifications(channel, kind, design_id, dedupe_key, status) values ('in_app','reply_breach',$1,$2,'marker') on conflict (dedupe_key) do nothing returning id`,
       [designId, dedupe],
     );
     if (inserted.length) {
@@ -82,6 +82,17 @@ export async function syncSpace(db: Db, designId: string, space: string, fetchPa
         [designId, d.studio_code, rule.primaryOwner, addWorkingMinutes(now.getTime(), rule.responseLimitMin).toISOString(), addWorkingMinutes(now.getTime(), rule.resolutionLimitMin).toISOString()],
       );
       await db.query(`insert into sla_events(design_id, kind, waiting_on, working_minutes) values ($1,'reply_breach','artist',$2)`, [designId, sla.waitingWorkingMin]);
+      const { queueAlert } = await import('../notify');
+      const esc = (await db.query<{ id: number }>(`select id from escalations where design_id = $1 and issue = 'delayed_artist_response' order by id desc limit 1`, [designId]))[0];
+      await queueAlert(db, {
+        designId,
+        studioCode: d.studio_code,
+        kind: 'reply_breach',
+        roles: sla.notify, // artist, studio manager, design ops — nobody else
+        message: `${designId}: the client has waited ${Math.round(sla.waitingWorkingMin / 60 * 10) / 10} working hours for a reply.`,
+        dedupe,
+        escalationId: esc?.id,
+      });
       escalated = true;
     }
   }
