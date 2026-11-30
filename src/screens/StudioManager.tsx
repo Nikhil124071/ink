@@ -117,7 +117,7 @@ function LiveTab() {
 }
 
 function AssignTab() {
-  const { token, disconnect } = useGoogleChat();
+  const { token, myEmail, disconnect } = useGoogleChat();
   const [rec, setRec] = useState(0);
   const [assigned, setAssigned] = useState(false);
   const [clientEmail, setClientEmail] = useState('');
@@ -132,7 +132,7 @@ function AssignTab() {
     setCreating(true);
     try {
       const emails = clientEmail.trim() ? [clientEmail.trim()] : [];
-      setSpace(await createSpace(token, 'Nisha — Koi sleeve', emails));
+      setSpace(await createSpace(token, 'Nisha — Koi sleeve', emails, myEmail));
       setAssigned(true);
     } catch (e) {
       if (isAuthError(e)) disconnect();

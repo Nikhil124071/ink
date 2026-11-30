@@ -84,8 +84,9 @@ export function sendMessage(token: string, space: string, text: string): Promise
  * Creates a named space and adds people to it (e.g. the artist, studio manager and client).
  * Adding people outside your Workspace domain requires external chat to be allowed by your admin.
  */
-export function createSpace(token: string, displayName: string, memberEmails: string[]): Promise<ChatSpace> {
-  const external = memberEmails.some((e) => !e.endsWith(`@${import.meta.env.VITE_WORKSPACE_DOMAIN ?? ''}`));
+export function createSpace(token: string, displayName: string, memberEmails: string[], myEmail?: string | null): Promise<ChatSpace> {
+  const myDomain = myEmail?.split('@')[1]?.toLowerCase();
+  const external = memberEmails.some((e) => !myDomain || e.split('@')[1]?.toLowerCase() !== myDomain);
   return call(token, 'spaces:setup', {
     method: 'POST',
     body: JSON.stringify({
@@ -95,10 +96,10 @@ export function createSpace(token: string, displayName: string, memberEmails: st
   });
 }
 
-/** The signed-in user's Google account id; Chat names that same person `users/{id}`. */
-export async function getMyUserId(token: string): Promise<string> {
-  const r = await call<{ sub: string }>(token, 'https://openidconnect.googleapis.com/v1/userinfo');
-  return `users/${r.sub}`;
+/** The signed-in user's Chat id (`users/{account id}`) and email. */
+export async function getMe(token: string): Promise<{ id: string; email: string | null }> {
+  const r = await call<{ sub: string; email?: string }>(token, 'https://openidconnect.googleapis.com/v1/userinfo');
+  return { id: `users/${r.sub}`, email: r.email ?? null };
 }
 
 export function spaceUrl(space: string) {

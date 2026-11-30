@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { getMyUserId } from './chatApi';
+import { getMe } from './chatApi';
 
 /** OAuth client ID (Web application) from Google Cloud. Not a secret. */
 export const GOOGLE_CLIENT_ID: string = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
 
 const SCOPES = [
   'openid',
+  'email',
   'https://www.googleapis.com/auth/chat.spaces.readonly',
   'https://www.googleapis.com/auth/chat.spaces.create',
   'https://www.googleapis.com/auth/chat.messages',
@@ -38,6 +39,7 @@ type State = {
   configured: boolean;
   token: string | null;
   me: string | null;
+  myEmail: string | null;
   connecting: boolean;
   error: string | null;
   connect: () => void;
@@ -76,13 +78,21 @@ export function GoogleChatProvider({ children }: { children: ReactNode }) {
   const configured = !!GOOGLE_CLIENT_ID;
   const [token, setToken] = useState<string | null>(() => loadStored()?.token ?? null);
   const [me, setMe] = useState<string | null>(null);
+  const [myEmail, setMyEmail] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!token) return setMe(null);
-    getMyUserId(token)
-      .then(setMe)
+    if (!token) {
+      setMe(null);
+      setMyEmail(null);
+      return;
+    }
+    getMe(token)
+      .then((u) => {
+        setMe(u.id);
+        setMyEmail(u.email);
+      })
       .catch(() => setMe(null));
   }, [token]);
 
@@ -132,8 +142,8 @@ export function GoogleChatProvider({ children }: { children: ReactNode }) {
   }, [token]);
 
   const value = useMemo(
-    () => ({ configured, token, me, connecting, error, connect, disconnect }),
-    [configured, token, me, connecting, error, connect, disconnect],
+    () => ({ configured, token, me, myEmail, connecting, error, connect, disconnect }),
+    [configured, token, me, myEmail, connecting, error, connect, disconnect],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

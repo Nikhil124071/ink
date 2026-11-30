@@ -35,10 +35,10 @@ Phone screens render in a 390×844 frame on desktop and full-screen on a phone.
 Live at **https://nikhil124071.github.io/ink/**. To publish a new version:
 
 ```bash
-VITE_GOOGLE_CLIENT_ID=<client id> VITE_WORKSPACE_DOMAIN=<your domain> npm run deploy
+npm run deploy
 ```
 
-This builds with the `/ink/` base path and force-pushes `dist/` to the `gh-pages` branch.
+The Google client ID is read from `.env.production`. This builds with the `/ink/` base path and force-pushes `dist/` to the `gh-pages` branch.
 
 ## Real Google Chat
 
@@ -56,10 +56,10 @@ One-time Google Cloud setup (needs a Google Workspace account):
 2. **APIs & Services → Library**: enable **Google Chat API**.
 3. **Google Chat API → Configuration**: fill in an app name, avatar URL and description (the Chat API requires a configured Chat app, even for user sign-in). Interactive features can stay off.
 4. **Google Auth Platform → Branding / Audience**: user type **Internal** (only your Workspace users can sign in, no Google review needed).
-5. **Data access**: add the scopes `chat.spaces.readonly`, `chat.spaces.create`, `chat.messages` and `openid`.
+5. **Data access** (optional for Internal apps): scopes `chat.spaces.readonly`, `chat.spaces.create`, `chat.messages`, `openid`, `email`.
 6. **Clients → Create client → Web application**. Authorised JavaScript origins:
    `https://nikhil124071.github.io` and `http://localhost:5173`.
-7. Copy the client ID into `.env.local` (see `.env.example`) for local dev, and pass it to `npm run deploy`.
+7. Put the client ID in `.env.production` (already set) and `.env.local` for local dev.
 
 Inviting clients with personal Gmail addresses needs external chat allowed by your Workspace admin
 (Admin console → Apps → Google Workspace → Google Chat → External chat settings).
