@@ -1,0 +1,359 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { paths } from '../routes';
+import {
+  AppHeader,
+  BottomNav,
+  Button,
+  Card,
+  Dot,
+  Notice,
+  PageTitle,
+  PhoneScreen,
+  ScrollArea,
+  Stat,
+  StatGrid,
+  Tag,
+  type Tone,
+} from '../components/ui';
+import {
+  BellIcon,
+  CalendarIcon,
+  ChatIcon,
+  ClockIcon,
+  LotusArt,
+  MicIcon,
+  PaletteIcon,
+  ShivaArt,
+  UserCircleIcon,
+} from '../components/icons';
+
+type TabKey = 'today' | 'designs' | 'chats' | 'calendar' | 'me';
+const tabs: { key: TabKey; label: string }[] = [
+  { key: 'today', label: 'Today' },
+  { key: 'designs', label: 'Designs' },
+  { key: 'chats', label: 'Chats' },
+  { key: 'calendar', label: 'Calendar' },
+  { key: 'me', label: 'Me' },
+];
+
+const statuses = {
+  Available: 'var(--green)',
+  'On tattoo': 'var(--orange)',
+  Designing: 'var(--blue)',
+  'On break': 'var(--text-4)',
+} as const;
+type Status = keyof typeof statuses;
+
+const drafts = [
+  'Hi Aarav, your Shiva design is 70% done. I will share the first look by 7 PM today.',
+  'Hi Aarav, quick question: do you want the third eye open or closed in the design?',
+  'Hi Aarav, I was on a tattoo. Working on your design now, update in 1 hour.',
+];
+
+const designs: { name: string; meta: string; status: string; tone: Tone }[] = [
+  { name: 'Aarav — Shiva', meta: 'Upper arm · 8 in · HVT', status: 'Reply now', tone: 'red' },
+  { name: 'Meera — Lotus', meta: 'Wrist · 3 in · Express', status: 'Due 5 PM', tone: 'orange' },
+  { name: 'Kabir — Mandala', meta: 'Back · 12 in · Big', status: 'Due 7 PM', tone: 'orange' },
+  { name: 'Ishita — Script', meta: 'Collarbone · 4 in', status: 'Changes asked', tone: 'blue' },
+  { name: 'Dev — Lion portrait', meta: 'Forearm · 7 in', status: 'Approved', tone: 'green' },
+];
+
+const chats = [
+  { name: 'Aarav · Shiva', last: 'Hi, any update on my design?', time: '2h 20m', dot: 'var(--red)', when: 'var(--red-text)' },
+  { name: 'Ishita · Script', last: 'Can the letters be thinner?', time: '35m', dot: 'var(--orange)', when: 'var(--orange-text)' },
+  { name: 'Meera · Lotus', last: 'AI: Welcome to your creative journey…', time: '10:02', dot: 'transparent', when: 'var(--text-4)' },
+  { name: 'Dev · Lion portrait', last: 'Approved. Thank you!', time: 'Yesterday', dot: 'transparent', when: 'var(--text-4)' },
+];
+
+const days = [
+  { dow: 'SUN', date: '29', title: 'Tattoo · Rohan', sub: '11 AM – 4 PM · forearm', color: 'var(--orange)' },
+  { dow: 'MON', date: '30', title: 'Design time', sub: 'Kabir mandala · 3 hrs kept free', color: 'var(--blue)' },
+  { dow: 'TUE', date: '1', title: 'Weekly off', sub: 'No work will be sent to you', color: 'var(--border-button)' },
+  { dow: 'WED', date: '2', title: 'Tattoo · Dev', sub: '12 PM – 5 PM · lion portrait', color: 'var(--orange)' },
+  { dow: 'THU', date: '3', title: 'Free', sub: 'Open for design and consultation', color: 'var(--green)' },
+];
+
+const perf = [
+  { value: '38 min', label: 'Average reply' },
+  { value: '94%', label: 'Designs on time', color: 'var(--green-text)' },
+  { value: '4.8', label: 'Client stars' },
+  { value: '1.6', label: 'Changes per design' },
+];
+
+function Thumb({ light, children }: { light?: boolean; children: React.ReactNode }) {
+  return (
+    <div
+      style={{
+        width: 84,
+        height: 104,
+        borderRadius: 16,
+        background: light ? '#F4F1EC' : 'var(--surface-3)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function TodayTab({ onSendUpdate, sent }: { onSendUpdate: () => void; sent: boolean }) {
+  const [status, setStatus] = useState<Status>('Available');
+  const [meeraShared, setMeeraShared] = useState(false);
+
+  return (
+    <div className="stack" style={{ gap: 18 }}>
+      <PageTitle title="Your work today" sub="Saturday, 28 November · Bengaluru" />
+
+      <div className="chip-row" role="group" aria-label="Your status">
+        {(Object.keys(statuses) as Status[]).map((k) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={status === k}
+            onClick={() => setStatus(k)}
+            className="chip"
+            style={{
+              padding: '0 16px',
+              color: 'var(--text)',
+              background: status === k ? 'var(--selected)' : 'transparent',
+              borderColor: status === k ? statuses[k] : 'var(--border-strong)',
+            }}
+          >
+            <Dot color={statuses[k]} />
+            {k}
+          </button>
+        ))}
+      </div>
+      {status === 'On tattoo' && (
+        <Notice>AI is telling your clients you are on a tattoo and will reply soon. Your 2-hour timer keeps running.</Notice>
+      )}
+
+      <StatGrid columns={3}>
+        <Stat icon={<ChatIcon size={22} color="var(--red)" />} value="2" label="Need a reply" color="var(--red)" valueSize={36} />
+        <Stat icon={<ClockIcon size={22} color="var(--orange)" />} value="3" label="Due today" color="var(--orange)" valueSize={36} />
+        <Stat icon={<PaletteIcon size={22} />} value="8" label="My designs" valueSize={36} />
+      </StatGrid>
+
+      <h2 className="section-title" style={{ marginTop: 6 }}>
+        What to do next
+      </h2>
+
+      <Card size="lg" className="stack" style={{ gap: 14 }}>
+        <div className="row row--between">
+          {sent ? <Tag tone="green" large>Update sent</Tag> : <Tag tone="red" large>Reply overdue</Tag>}
+          <span className="muted" style={{ fontSize: 14 }}>HVT · Big design</span>
+        </div>
+        <div className="row" style={{ gap: 14 }}>
+          <Thumb>
+            <ShivaArt />
+          </Thumb>
+          <div className="grow">
+            <div style={{ fontSize: 20, fontWeight: 700 }}>Aarav — Shiva tattoo</div>
+            <div className="muted" style={{ fontSize: 15, marginTop: 4 }}>Upper arm · 8 inches</div>
+            <div style={{ fontSize: 16, marginTop: 6, fontWeight: 500, color: sent ? 'var(--green-text)' : 'var(--red-text)' }}>
+              {sent ? 'Client updated just now' : 'Waiting for 2 hrs 20 min'}
+            </div>
+          </div>
+        </div>
+        <Button onClick={onSendUpdate}>Send client update</Button>
+      </Card>
+
+      <Card size="lg" className="stack" style={{ gap: 14 }}>
+        <div className="row row--between">
+          <Tag tone="orange" large>Due today · 5 PM</Tag>
+          <span className="muted" style={{ fontSize: 14 }}>Express</span>
+        </div>
+        <div className="row" style={{ gap: 14 }}>
+          <Thumb light>
+            <LotusArt />
+          </Thumb>
+          <div className="grow">
+            <div style={{ fontSize: 20, fontWeight: 700 }}>Meera — Lotus tattoo</div>
+            <div className="muted" style={{ fontSize: 15, marginTop: 4 }}>Wrist · 3 inches</div>
+            <div style={{ fontSize: 16, marginTop: 6 }}>{meeraShared ? 'Shared · waiting for approval' : 'First design pending'}</div>
+          </div>
+        </div>
+        <Button variant="outline" onClick={() => setMeeraShared(true)}>
+          {meeraShared ? 'Shared with Meera' : 'Share design'}
+        </Button>
+      </Card>
+
+      <Card size="lg" className="row" style={{ gap: 14 }}>
+        <div
+          style={{
+            width: 48,
+            height: 48,
+            borderRadius: 14,
+            background: 'var(--green-bg)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+          }}
+        >
+          <CalendarIcon color="var(--green-text)" />
+        </div>
+        <div>
+          <div style={{ fontSize: 18, fontWeight: 700 }}>Next tattoo appointment</div>
+          <div className="muted" style={{ fontSize: 15, marginTop: 3 }}>Tomorrow · 11 AM – 4 PM · Rohan, forearm</div>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function DesignsTab() {
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <PageTitle title="My designs" />
+      <div className="muted" style={{ fontSize: 16 }}>Most urgent first. Tap to open.</div>
+      {designs.map((d) => (
+        <Card key={d.name} className="row row--between" style={{ gap: 10 }}>
+          <div>
+            <div style={{ fontSize: 18, fontWeight: 600 }}>{d.name}</div>
+            <div className="muted" style={{ fontSize: 15, marginTop: 3 }}>{d.meta}</div>
+          </div>
+          <Tag tone={d.tone}>{d.status}</Tag>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function ChatsTab() {
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <PageTitle title="Client chats" />
+      <div className="muted" style={{ fontSize: 16 }}>Red dot = reply needed. AI covers you during tattoos.</div>
+      {chats.map((c) => (
+        <Link key={c.name} to={paths.chat} className="card row">
+          <Dot color={c.dot} />
+          <div className="grow">
+            <div style={{ fontSize: 17, fontWeight: 600 }}>{c.name}</div>
+            <div className="muted ellipsis" style={{ fontSize: 15, marginTop: 3 }}>{c.last}</div>
+          </div>
+          <span style={{ fontSize: 13, color: c.when, whiteSpace: 'nowrap' }}>{c.time}</span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+function CalendarTab() {
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <PageTitle title="My calendar" />
+      <div className="muted" style={{ fontSize: 16 }}>Next 7 days · design time is kept free for you</div>
+      {days.map((d) => (
+        <Card key={d.dow} className="row" style={{ gap: 14 }}>
+          <div style={{ width: 52, textAlign: 'center' }}>
+            <div className="muted" style={{ fontSize: 13 }}>{d.dow}</div>
+            <div style={{ fontSize: 24, fontWeight: 700 }}>{d.date}</div>
+          </div>
+          <div className="grow">
+            <div style={{ fontSize: 17, fontWeight: 600 }}>{d.title}</div>
+            <div className="muted" style={{ fontSize: 14, marginTop: 2 }}>{d.sub}</div>
+          </div>
+          <Dot color={d.color} size={12} />
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function MeTab() {
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <PageTitle title="My performance" />
+      <div className="muted" style={{ fontSize: 16 }}>This month · delays caused by clients or leave are not counted</div>
+      <StatGrid columns={2}>
+        {perf.map((p) => (
+          <Stat key={p.label} value={p.value} label={p.label} color={p.color} valueSize={30} />
+        ))}
+      </StatGrid>
+      <div className="success-box">Great month. Reply a little faster on big designs to reach the top 10 in Bengaluru.</div>
+    </div>
+  );
+}
+
+function UpdateSheet({ onClose, onSend }: { onClose: () => void; onSend: () => void }) {
+  const [draft, setDraft] = useState(0);
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" onClick={(e) => e.stopPropagation()}>
+        <div id="sheet-title" style={{ fontSize: 20, fontWeight: 700 }}>Update for Aarav</div>
+        <div className="muted" style={{ fontSize: 15 }}>AI wrote this for you. Pick one or speak your own.</div>
+        {drafts.map((t, i) => (
+          <button
+            key={t}
+            type="button"
+            className="option"
+            aria-pressed={draft === i}
+            onClick={() => setDraft(i)}
+            style={{ borderRadius: 16, borderColor: draft === i ? undefined : 'var(--border-strong)' }}
+          >
+            {t}
+          </button>
+        ))}
+        <div className="row" style={{ gap: 10 }}>
+          <button
+            type="button"
+            aria-label="Speak a message"
+            className="icon-btn"
+            style={{ width: 54, height: 54, borderRadius: '50%', border: '1.5px solid var(--border-button)' }}
+          >
+            <MicIcon size={22} />
+          </button>
+          <Button className="grow" onClick={onSend}>Send to client</Button>
+        </div>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
+export default function ArtistToday() {
+  const [tab, setTab] = useState<TabKey>('today');
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  return (
+    <PhoneScreen>
+      <AppHeader>
+        <div className="row" style={{ gap: 6 }}>
+          <Link to={paths.chat} aria-label="Client chats" className="icon-btn">
+            <BellIcon />
+            <span style={{ position: 'absolute', top: 8, right: 9, width: 9, height: 9, borderRadius: '50%', background: 'var(--red)' }} />
+          </Link>
+          <Link to={paths.studio} aria-label="Switch role" className="icon-btn">
+            <UserCircleIcon />
+          </Link>
+        </div>
+      </AppHeader>
+
+      <ScrollArea withNav>
+        {tab === 'today' && <TodayTab sent={sent} onSendUpdate={() => setSheetOpen(true)} />}
+        {tab === 'designs' && <DesignsTab />}
+        {tab === 'chats' && <ChatsTab />}
+        {tab === 'calendar' && <CalendarTab />}
+        {tab === 'me' && <MeTab />}
+      </ScrollArea>
+
+      {sheetOpen && (
+        <UpdateSheet
+          onClose={() => setSheetOpen(false)}
+          onSend={() => {
+            setSheetOpen(false);
+            setSent(true);
+          }}
+        />
+      )}
+
+      <BottomNav tabs={tabs} active={tab} onChange={setTab} />
+    </PhoneScreen>
+  );
+}

@@ -1,0 +1,10 @@
+export const paths = {
+  home: '/',
+  artist: '/artist',
+  chat: '/chat',
+  studio: '/studio',
+  leadership: '/leadership',
+  ces: '/ces',
+  clients: '/clients',
+  aftercare: '/aftercare',
+} as const;

@@ -1,0 +1,198 @@
+import { useState } from 'react';
+import { paths } from '../routes';
+import {
+  AppHeader,
+  BottomNav,
+  ButtonLink,
+  Button,
+  Card,
+  PageTitle,
+  PhoneScreen,
+  RolePill,
+  ScrollArea,
+  Stat,
+  StatGrid,
+  Tag,
+  toneColor,
+  type Tone,
+} from '../components/ui';
+
+type TabKey = 'live' | 'assign' | 'alerts';
+const tabs: { key: TabKey; label: string }[] = [
+  { key: 'live', label: 'Live studio' },
+  { key: 'assign', label: 'Assign' },
+  { key: 'alerts', label: 'Alerts · 2' },
+];
+const headings: Record<TabKey, string> = {
+  live: 'Who is free now',
+  assign: 'Assign a design',
+  alerts: 'Needs you now',
+};
+
+const artists: { initial: string; name: string; sub: string; state: string; tone: Tone }[] = [
+  { initial: 'V', name: 'Vikram', sub: 'Tattoo · Priya · ends ~3:30 PM', state: 'On tattoo', tone: 'orange' },
+  { initial: 'A', name: 'Arjun', sub: '2 designs pending · none late', state: 'Free', tone: 'green' },
+  { initial: 'R', name: 'Riya', sub: 'Designing Kabir mandala', state: 'Designing', tone: 'blue' },
+  { initial: 'M', name: 'Manoj', sub: 'Free for walk-in or consult', state: 'Free', tone: 'green' },
+  { initial: 'T', name: 'Tara', sub: 'Tattoo · Sameer · ends ~6 PM', state: 'On tattoo', tone: 'orange' },
+  { initial: 'K', name: 'Karan', sub: 'Weekly off · back Sunday', state: 'Off', tone: 'neutral' },
+];
+
+const recs = [
+  { name: 'Vikram', match: '98%', sub: 'Bengaluru · 12 hrs free · ready in 2 days · Japanese expert' },
+  { name: 'Sana', match: '94%', sub: 'Hyderabad · remote design · 10 hrs · 3 days' },
+  { name: 'Arjun', match: '87%', sub: 'Bengaluru · 6 hrs free · 4 days' },
+];
+
+const alerts: { tag: string; tone: Tone; time: string; title: string; why: string; fix: string }[] = [
+  {
+    tag: 'Refund risk',
+    tone: 'red',
+    time: '2 h 20 m',
+    title: 'Aarav — Shiva · ₹95,000',
+    why: '3 follow-ups unanswered. Client unhappy with the second change.',
+    fix: 'call Aarav now and ask a senior artist to review.',
+  },
+  {
+    tag: 'Overloaded',
+    tone: 'orange',
+    time: 'Today',
+    title: 'Vikram has 9 designs',
+    why: '2 tattoos this week. 3 designs will miss their deadline.',
+    fix: 'move Kabir mandala to Arjun (91% match).',
+  },
+];
+
+function LiveTab() {
+  return (
+    <>
+      <StatGrid columns={3}>
+        <Stat value="3" label="Free now" color="var(--green-text)" />
+        <Stat value="4" label="On tattoo" color="var(--orange-text)" />
+        <Stat value="2" label="Off / leave" color="var(--text-4)" />
+      </StatGrid>
+      {artists.map((a) => (
+        <Card key={a.name} className="row" style={{ padding: '12px 14px' }}>
+          <div
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: '50%',
+              background: 'var(--surface-3)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 700,
+              fontSize: 16,
+              position: 'relative',
+              flexShrink: 0,
+            }}
+          >
+            {a.initial}
+            <span
+              style={{
+                position: 'absolute',
+                right: 0,
+                bottom: 0,
+                width: 12,
+                height: 12,
+                borderRadius: '50%',
+                border: '2px solid var(--bg)',
+                background: toneColor[a.tone],
+              }}
+            />
+          </div>
+          <div className="grow">
+            <div style={{ fontSize: 17, fontWeight: 600 }}>{a.name}</div>
+            <div className="muted" style={{ fontSize: 14, marginTop: 2 }}>{a.sub}</div>
+          </div>
+          <span style={{ fontSize: 13, fontWeight: 600, color: toneColor[a.tone], whiteSpace: 'nowrap' }}>{a.state}</span>
+        </Card>
+      ))}
+    </>
+  );
+}
+
+function AssignTab() {
+  const [rec, setRec] = useState(0);
+  const [assigned, setAssigned] = useState(false);
+  const name = recs[rec].name;
+
+  return (
+    <>
+      <Card size="lg" style={{ borderRadius: 20 }}>
+        <div className="row row--between">
+          <Tag tone="blue">New from Zoho</Tag>
+          <span className="muted" style={{ fontSize: 14 }}>HVT · ₹62,000</span>
+        </div>
+        <div style={{ fontSize: 20, fontWeight: 700, marginTop: 12 }}>Nisha — Koi sleeve</div>
+        <div className="muted" style={{ fontSize: 15, marginTop: 4 }}>Full arm · Japanese style · advance paid ₹15,000</div>
+      </Card>
+      <div className="muted" style={{ fontSize: 16 }}>AI checked the next 7 days of tattoos, designs, offs and skill.</div>
+      {recs.map((r, i) => (
+        <button
+          key={r.name}
+          type="button"
+          className="option"
+          aria-pressed={rec === i}
+          onClick={() => {
+            setRec(i);
+            setAssigned(false);
+          }}
+          style={{ background: rec === i ? '#222' : 'transparent' }}
+        >
+          <div className="row row--between">
+            <span style={{ fontSize: 18, fontWeight: 700 }}>{r.name}</span>
+            <span style={{ fontSize: 18, fontWeight: 700, color: 'var(--green-text)' }}>{r.match} match</span>
+          </div>
+          <div className="muted" style={{ fontSize: 14, marginTop: 6 }}>{r.sub}</div>
+        </button>
+      ))}
+      <Button onClick={() => setAssigned(true)}>{assigned ? `Assigned to ${name}` : `Assign to ${name}`}</Button>
+      {assigned && (
+        <div className="success-box" style={{ fontSize: 15, lineHeight: 1.5, padding: 14 }}>
+          Google Chat space created. Invite sent to Nisha’s email. Welcome message goes out when she joins. Design SLA: 72 hrs.
+        </div>
+      )}
+    </>
+  );
+}
+
+function AlertsTab() {
+  return (
+    <>
+      {alerts.map((a) => (
+        <Card key={a.title} size="lg" className="stack" style={{ gap: 10, borderRadius: 20 }}>
+          <div className="row row--between">
+            <Tag tone={a.tone}>{a.tag}</Tag>
+            <span className="muted" style={{ fontSize: 14 }}>{a.time}</span>
+          </div>
+          <div style={{ fontSize: 18, fontWeight: 700 }}>{a.title}</div>
+          <div style={{ fontSize: 15, color: 'var(--text-2)', lineHeight: 1.45 }}>{a.why}</div>
+          <div className="muted" style={{ fontSize: 14 }}>AI suggests: {a.fix}</div>
+          <ButtonLink to={paths.chat} variant="outline" size="md">Open chat</ButtonLink>
+        </Card>
+      ))}
+    </>
+  );
+}
+
+export default function StudioManager() {
+  const [tab, setTab] = useState<TabKey>('live');
+  return (
+    <PhoneScreen>
+      <AppHeader>
+        <RolePill to={paths.leadership}>Studio Manager</RolePill>
+      </AppHeader>
+      <ScrollArea withNav>
+        <PageTitle title={headings[tab]} sub="Indiranagar studio · Bengaluru" />
+        <div className="stack" style={{ gap: 12 }}>
+          {tab === 'live' && <LiveTab />}
+          {tab === 'assign' && <AssignTab />}
+          {tab === 'alerts' && <AlertsTab />}
+        </div>
+      </ScrollArea>
+      <BottomNav tabs={tabs} active={tab} onChange={setTab} />
+    </PhoneScreen>
+  );
+}
