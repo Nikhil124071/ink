@@ -10,7 +10,7 @@ import { designTag } from './ArtistDesignsLive';
 type Version = { version: number; format: string; fileId: string; filename: string; qualityStatus: 'pending' | 'passed' | 'failed'; sharedAt: string | null; decision: string | null; note: string | null };
 type Task = { id: number; step: string; due: string; state: string; mandatory: boolean; ownerRole: string };
 type Appt = { id: string; artistId: string; station: string | null; date: string; start: string; end: string; state: string; holdUntil: string | null };
-type Slot = { artistId: string; artistName: string; date: string; start: string; end: string; station: string | null; score: number; reasons: string[] };
+type Slot = { artistId: string; artistName: string; date: string; start: string; end: string; station: string | null; score: number; reasons: string[]; warnings?: string[]; tradeoff?: string };
 type Detail = DesignDto & { brief: string | null; placement: string | null; briefGaps: string[]; approvedVersion: number | null; stageHistory: { to_stage: string; at: string; reason: string | null }[] };
 
 const dateLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -35,7 +35,9 @@ export default function DesignDetail() {
   const [error, setError] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [review, setReview] = useState<{ version: number; answers: Record<string, boolean> } | null>(null);
-  const [slots, setSlots] = useState<{ recommended: Slot[]; alternatives: Slot[] } | null>(null);
+  const [slots, setSlots] = useState<{ recommended: Slot[]; alternatives: Slot[]; rules?: string } | null>(null);
+  const [prefer, setPrefer] = useState<'' | 'weekday' | 'weekend' | 'morning' | 'evening'>('');
+  const [showMore, setShowMore] = useState(false);
   const [evidence, setEvidence] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -187,8 +189,14 @@ export default function DesignDetail() {
                 ))}
                 {!activeAppt && (
                   <>
-                    <Button variant="outline" size="md" onClick={() => act(async () => setSlots(await call(`designs/${id}/slots`)))}>Find the best dates</Button>
-                    {slots?.recommended.map((s) => (
+                    <div className="chip-row" role="group" aria-label="Client prefers">
+                      {(['weekday', 'weekend', 'morning', 'evening'] as const).map((k) => (
+                        <button key={k} type="button" className="chip chip--sm" aria-pressed={prefer === k} onClick={() => setPrefer(prefer === k ? '' : k)}>{k[0].toUpperCase() + k.slice(1)}</button>
+                      ))}
+                    </div>
+                    <Button variant="outline" size="md" onClick={() => act(async () => setSlots(await call(`designs/${id}/slots${prefer ? `?prefer=${prefer}` : ''}`)))}>Find the best dates</Button>
+                    {slots?.rules && <div className="fine-print">{slots.rules}</div>}
+                    {[...(slots?.recommended ?? []), ...(showMore ? slots?.alternatives ?? [] : [])].map((s) => (
                       <button
                         key={`${s.artistId}${s.date}${s.start}`}
                         type="button"
@@ -200,8 +208,13 @@ export default function DesignDetail() {
                           <span style={{ color: 'var(--green-text)', fontWeight: 700 }}>Hold</span>
                         </div>
                         <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>{s.artistName} · {s.reasons.join(' · ')}</div>
+                        {s.tradeoff && <div style={{ fontSize: 13, marginTop: 4 }}>Compared with the top choice: {s.tradeoff}</div>}
+                        {(s.warnings?.length ?? 0) > 0 && <div style={{ fontSize: 13, marginTop: 4, color: 'var(--warn-text)' }}>{s.warnings!.join(' · ')}</div>}
                       </button>
                     ))}
+                    {slots && slots.alternatives.length > 0 && (
+                      <button type="button" className="chip chip--sm" onClick={() => setShowMore(!showMore)}>{showMore ? 'Fewer options' : `${slots.alternatives.length} more options`}</button>
+                    )}
                   </>
                 )}
               </Section>

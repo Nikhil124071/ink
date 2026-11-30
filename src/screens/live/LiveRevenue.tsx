@@ -4,6 +4,7 @@ import { paths } from '../../routes';
 import { useApi, useApiData } from '../../api/ApiProvider';
 import { inr, stageLabel } from '../../api/types';
 import { Button, Notice, SampleBadge, Tag, toneColor } from '../../components/ui';
+import { HistoryEngine, RecoveryQueue, RevenueByGroup, TargetCapacity } from './RevenueCentre';
 
 type Totals = { booked: number; received: number; outstanding: number; realised: number; blocked: number; atRisk: number; confirmedAppointments?: number; designs?: number };
 type Summary = { dataSources: string[]; definitions: string; totals: Totals; byStudio: (Totals & { studioCode: string })[] };
@@ -76,9 +77,12 @@ export function LiveRevenueView() {
         </section>
       )}
 
+      <TargetCapacity />
+      <RevenueByGroup />
+      <RecoveryQueue />
       {rec.data && (
         <section className="panel">
-          <h2 className="section-title">Revenue recovery</h2>
+          <h2 className="section-title">Recovery pipeline</h2>
           <div className="muted" style={{ fontSize: 14 }}>{rec.data.method}</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(120px, 30%), 1fr))', gap: 8 }}>
             {rec.data.ageing.map((a) => (
@@ -109,6 +113,7 @@ export function LiveRevenueView() {
           ))}
         </section>
       )}
+      <HistoryEngine />
     </div>
   );
 }

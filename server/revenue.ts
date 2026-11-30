@@ -169,7 +169,7 @@ export async function targetPlan(ctx: Ctx, q: { studio?: string; month?: string 
   const today = istDate(ctx.now);
   const month = q.month ?? today.slice(0, 7);
   const params: unknown[] = [];
-  const allowed = (await ctx.db.query<{ code: string; weekly_off: Weekday[] }>(`select d.code, d.weekly_off from studios d where d.active and ${studioFilter(ctx, params, 'd')} order by d.code`, params));
+  const allowed = (await ctx.db.query<{ code: string; weekly_off: Weekday[] }>(`select d.code, d.weekly_off from (select code, code as studio_code, weekly_off, active from studios) d where d.active and ${studioFilter(ctx, params, 'd')} order by d.code`, params));
   const studios = q.studio ? allowed.filter((s) => s.code === q.studio) : allowed;
   if (q.studio && !studios.length) throw notFound('Studio not found.');
   const codes = studios.map((s) => s.code);

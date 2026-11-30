@@ -5,6 +5,7 @@ import { dispatch } from '../../server/notify';
 import { expireHolds } from '../../server/appointments';
 import { refreshActions } from '../../server/actions';
 import { calendarAdapter, syncPending } from '../../server/calendar';
+import { runScheduledReports } from '../../server/reports';
 
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
 
@@ -14,6 +15,6 @@ export async function GET(req: Request) {
   if (!secret || given.length !== secret.length || !timingSafeEqual(Buffer.from(given), Buffer.from(secret))) return json({ error: 'Forbidden' }, 403);
   const db = await getDb();
   const cal = calendarAdapter(db);
-  return json({ holds: await expireHolds(db), calendar: cal ? await syncPending(db, cal) : 'off', notifications: await dispatch(db), actions: await refreshActions(db) });
+  return json({ holds: await expireHolds(db), calendar: cal ? await syncPending(db, cal) : 'off', notifications: await dispatch(db), actions: await refreshActions(db), reports: await runScheduledReports(db) });
 }
 export const POST = GET;

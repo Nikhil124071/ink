@@ -2,15 +2,17 @@ import { useState } from 'react';
 import { useApi, useApiData } from '../api/ApiProvider';
 import { inr, type Summary } from '../api/types';
 import { LiveQualityView, LiveRevenueView } from './live/LiveRevenue';
+import { ReportsView } from './live/RevenueCentre';
 import { Link } from 'react-router-dom';
 import { paths } from '../routes';
 import { ConfirmButton, Notice, Segmented, Tag, toneColor, type Tone, SampleBadge, todayLabel } from '../components/ui';
 
-type View = 'ops' | 'revenue' | 'nps';
+type View = 'ops' | 'revenue' | 'nps' | 'reports';
 const views: { key: View; label: string }[] = [
   { key: 'ops', label: 'Design Ops' },
   { key: 'revenue', label: 'Revenue (ARI)' },
   { key: 'nps', label: 'Quality & NPS' },
+  { key: 'reports', label: 'Reports' },
 ];
 
 const kpis: { value: string; label: string; tone?: Tone }[] = [
@@ -287,6 +289,7 @@ export default function Leadership() {
         {view === 'ops' && <OpsView />}
         {view === 'revenue' && (api.status === 'ready' && api.me?.can.view_financials ? <LiveRevenueView /> : <RevenueView />)}
         {view === 'nps' && (api.status === 'ready' ? <LiveQualityView /> : <NpsView />)}
+        {view === 'reports' && (api.status === 'ready' ? <ReportsView /> : <Notice>Sign in to run reports. Reports use live records only.</Notice>)}
       </div>
     </div>
   );

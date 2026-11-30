@@ -15,6 +15,8 @@ import { actionStats, getAction, listActions, refreshActions, updateAction } fro
 import { addCatalogSkill, addCorrection, capacityMatrix, coverage, createTraining, listCatalog, listTraining, lobbyCheckin, lobbyList, lobbyUpdate, profile, redistributionPlan, trainingSummary, updateTraining, workforceForecast } from './artists';
 import { cancel, complete, confirm, expireHolds, listAppointments, reassign, recommendSlots, requestConfirmation, reschedule, reserve } from './appointments';
 import { calendarAdapter, reconcileCalendar, syncPending } from './calendar';
+import { assignRecovery, commandCentre, historyEngine, recoveryQueue, targetCapacity } from './revenueCentre';
+import { exportReport, listRuns, runReport, type ReportKind } from './reports';
 import { ROLE_LABEL } from '../src/core/domain';
 import { ACTIONS, can } from '../src/core/permissions';
 
@@ -80,7 +82,9 @@ route('DELETE', '/api/designs/:id', async (ctx, p) => {
 route('GET', '/api/designs/:id/recommendations', async (ctx, p) => json(await recommendForDesign(ctx, p.id)));
 route('POST', '/api/designs/:id/assign', async (ctx, p) => json(await assignDesign(ctx, p.id, await body(ctx))));
 route('PUT', '/api/designs/:id/chat', async (ctx, p) => json(await linkChatSpace(ctx, p.id, String((await body(ctx)).space ?? ''))));
-route('GET', '/api/designs/:id/slots', async (ctx, p, u) => json(await recommendSlots(ctx, p.id, { days: Number(u.searchParams.get('days') ?? 21) })));
+route('GET', '/api/designs/:id/slots', async (ctx, p, u) =>
+  json(await recommendSlots(ctx, p.id, { days: Number(u.searchParams.get('days') ?? 21), prefer: (u.searchParams.get('prefer') ?? undefined) as never, notBefore: u.searchParams.get('notBefore') ?? undefined })),
+);
 route('GET', '/api/designs/:id/tasks', async (ctx, p) => {
   await getDesign(ctx, p.id); // permission check
   return json(await ctx.db.query(`select id, appointment_id as "appointmentId", step, to_char(due,'YYYY-MM-DD') as due, state, mandatory, owner_role as "ownerRole" from design_tasks where design_id = $1 order by due, id`, [p.id]));
@@ -113,6 +117,20 @@ route('GET', '/api/files/:id', async (ctx, p) => fileForStaff(ctx, p.id));
 route('GET', '/api/quality-checks', async () => json(QUALITY_CHECKS));
 route('GET', '/api/aftercare', async (ctx, _p, u) => json(await listAftercare(ctx, { status: u.searchParams.get('status') ?? undefined })));
 route('PATCH', '/api/aftercare/:id', async (ctx, p) => json(await updateAftercare(ctx, Number(p.id), await body(ctx))));
+route('GET', '/api/revenue/command', async (ctx, _p, u) =>
+  json(await commandCentre(ctx, { group: u.searchParams.get('group') ?? undefined, studio: u.searchParams.get('studio') ?? undefined, cluster: u.searchParams.get('cluster') ?? undefined, from: u.searchParams.get('from') ?? undefined, to: u.searchParams.get('to') ?? undefined })),
+);
+route('GET', '/api/revenue/history-engine', async (ctx, _p, u) => json(await historyEngine(ctx, { basis: u.searchParams.get('basis') ?? undefined, studio: u.searchParams.get('studio') ?? undefined })));
+route('GET', '/api/revenue/recovery/queue', async (ctx, _p, u) => json(await recoveryQueue(ctx, { studio: u.searchParams.get('studio') ?? undefined, limit: Number(u.searchParams.get('limit') ?? 15) })));
+route('POST', '/api/revenue/recovery/:id/assign', async (ctx, p) => json(await assignRecovery(ctx, Number(p.id), await body(ctx))));
+route('GET', '/api/targets/capacity', async (ctx, _p, u) => json(await targetCapacity(ctx, { studio: u.searchParams.get('studio') ?? undefined, month: u.searchParams.get('month') ?? undefined, scenario: u.searchParams.get('scenario') ?? undefined })));
+route('GET', '/api/reports', async (ctx) => json(await listRuns(ctx)));
+route('GET', '/api/reports/:kind', async (ctx, p, u) => json(await runReport(ctx, p.kind as ReportKind, { studio: u.searchParams.get('studio') ?? undefined })));
+route('GET', '/api/reports/:kind/export', async (ctx, p, u) =>
+  new Response(await exportReport(ctx, p.kind as ReportKind, { studio: u.searchParams.get('studio') ?? undefined }), {
+    headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="aliens-${p.kind.replace(/[^a-z]/g, '')}-report.csv"`, 'cache-control': 'no-store' },
+  }),
+);
 route('GET', '/api/revenue/summary', async (ctx, _p, u) => json(await revenueSummary(ctx, { studio: u.searchParams.get('studio') ?? undefined })));
 route('GET', '/api/revenue/recovery', async (ctx, _p, u) => json(await recoveryList(ctx, { studio: u.searchParams.get('studio') ?? undefined, limit: Number(u.searchParams.get('limit') ?? 50) })));
 route('POST', '/api/revenue/recovery', async (ctx) => json(await createRecoveryAction(ctx, String((await body(ctx)).designId ?? '')), 201));

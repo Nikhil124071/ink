@@ -335,7 +335,9 @@ export async function listAppointments(ctx: Ctx, q: { studio?: string; from?: st
 
 // ── Appointment recommendation (§24) ────────────────────────────────────────
 
-export type SlotSuggestion = { artistId: string; artistName: string; date: string; start: string; end: string; station: string | null; score: number; reasons: string[] };
+export type SlotSuggestion = { artistId: string; artistName: string; date: string; start: string; end: string; station: string | null; score: number; reasons: string[]; warnings: string[]; tradeoff?: string; targetGap: number | null };
+export type SlotPrefs = { days?: number; prefer?: 'weekday' | 'weekend' | 'morning' | 'evening'; notBefore?: string };
+const MAX_TATTOO_HOURS_PER_DAY = 8; // artist rest: never plan more tattoo time than this in a day
 
 /**
  * Suggests tattoo slots for a design: the assigned artist first, then other eligible artists
@@ -343,7 +345,7 @@ export type SlotSuggestion = { artistId: string; artistName: string; date: strin
  * capacity, studio hours, the reverse-planning lead time, and favours days with the largest
  * revenue-target gap. Deterministic: same data, same answer.
  */
-export async function recommendSlots(ctx: Ctx, designId: string, opts: { days?: number } = {}) {
+export async function recommendSlots(ctx: Ctx, designId: string, opts: SlotPrefs = {}) {
   const d = (await ctx.db.query<{ studio_code: string; cluster_id: string | null; artist_id: string | null; complexity: Complexity; stage: string; tattoo_value: string }>(
     `select d.studio_code, s.cluster_id, d.artist_id, d.complexity, d.stage, d.tattoo_value from designs d join studios s on s.code = d.studio_code where d.id = $1 and d.archived_at is null`,
     [designId],
@@ -384,9 +386,19 @@ export async function recommendSlots(ctx: Ctx, designId: string, opts: { days?: 
   for (const a of artists) {
     const first = designReady ? addDays(today, 1) : earliestFeasibleDate(today, a.weekly_off);
     for (let day = first; day <= until; day = addDays(day, 1)) {
+      if (opts.notBefore && day < opts.notBefore) continue; // client not available before this date
       if (a.weekly_off.includes(weekdayOf(day))) continue;
       if (leave.some((l) => l.artist_id === a.id && day >= l.from_day && day <= l.to_day)) continue;
-      for (const startH of [11, 14, 16]) {
+      const dayStart = ist(day, '00:00').getTime();
+      const dayEnd = dayStart + 86_400_000;
+      const hoursOn = (artistId: string, from: number, to: number) => busy.filter((b) => b.artist_id === artistId && Date.parse(b.starts_at) < to && Date.parse(b.ends_at) > from).reduce((h, b) => h + (Date.parse(b.ends_at) - Date.parse(b.starts_at)) / 3_600_000, 0);
+      const artistHours = hoursOn(a.id, dayStart, dayEnd);
+      if (artistHours + hours > MAX_TATTOO_HOURS_PER_DAY) continue; // never overload an artist to fill a target
+      const neighbours = [hoursOn(a.id, dayStart - 86_400_000, dayStart), hoursOn(a.id, dayEnd, dayEnd + 86_400_000)].filter((h) => h >= 5).length;
+      const studioHours = busy.filter((b) => Date.parse(b.starts_at) < dayEnd && Date.parse(b.ends_at) > dayStart).reduce((h, b) => h + (Date.parse(b.ends_at) - Date.parse(b.starts_at)) / 3_600_000, 0);
+      const studioLoad = stations.length ? studioHours / (stations.length * 11.5) : 0;
+      const weekend = ['Sat', 'Sun'].includes(weekdayOf(day));
+      for (const startH of opts.prefer === 'evening' ? [16, 14, 11] : [11, 14, 16]) {
         const endMin = startH * 60 + hours * 60;
         if (endMin > 21 * 60 + 30) continue;
         const start = `${String(startH).padStart(2, '0')}:00`;
@@ -397,7 +409,25 @@ export async function recommendSlots(ctx: Ctx, designId: string, opts: { days?: 
         const station = stations.length ? stations.find((st) => !busy.some((b) => b.station === st && overlaps(s, e, b.starts_at, b.ends_at))) : null;
         if (stations.length && !station) continue;
         const reasons: string[] = [];
+        const warnings: string[] = [];
         let score = 100;
+        if (artistHours > 0) {
+          score -= 5;
+          warnings.push(`Artist already has ${Math.round(artistHours * 10) / 10} h of tattoos that day`);
+        }
+        if (neighbours === 2) {
+          score -= 10;
+          warnings.push('Long sessions on both neighbouring days: little rest');
+        }
+        if (studioLoad >= 0.8) {
+          score -= 10;
+          warnings.push(`Studio stations ${Math.round(studioLoad * 100)}% booked that day`);
+        }
+        if (opts.prefer === 'weekend') score += weekend ? 10 : -10;
+        if (opts.prefer === 'weekday') score += weekend ? -10 : 10;
+        if (opts.prefer === 'morning' && startH === 11) score += 8;
+        if (opts.prefer === 'evening' && startH === 16) score += 8;
+        if (opts.prefer && ((opts.prefer === 'weekend' && weekend) || (opts.prefer === 'weekday' && !weekend) || (opts.prefer === 'morning' && startH === 11) || (opts.prefer === 'evening' && startH === 16))) reasons.push(`Matches the client's ${opts.prefer} preference`);
         if (a.id === d.artist_id) reasons.push('Assigned artist');
         else score -= 15;
         const wait = Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
@@ -410,11 +440,29 @@ export async function recommendSlots(ctx: Ctx, designId: string, opts: { days?: 
             reasons.push(`Day still ₹${Math.round(g).toLocaleString('en-IN')} short of its M1 target`);
           } else reasons.push('Day target already met');
         }
-        out.push({ artistId: a.id, artistName: a.name, date: day, start, end, station: station ?? null, score: Math.max(0, score), reasons });
+        out.push({ artistId: a.id, artistName: a.name, date: day, start, end, station: station ?? null, score: Math.max(0, score), reasons, warnings, targetGap: g });
         break; // one slot per artist per day keeps choices varied
       }
     }
   }
   out.sort((x, y) => y.score - x.score || x.date.localeCompare(y.date));
-  return { designId, sessionHours: hours, recommended: out.slice(0, 3), alternatives: out.slice(3, 10) };
+  // Explain each option against the best one: earlier/later, artist, target contribution, rest.
+  const best = out[0];
+  for (const o of out.slice(1, 10)) {
+    const days = Math.round((Date.parse(o.date) - Date.parse(best.date)) / 86_400_000);
+    const parts = [days === 0 ? 'Same day' : days > 0 ? `${days} day(s) later` : `${-days} day(s) earlier`];
+    if (o.artistId !== best.artistId) parts.push(o.artistId === d.artist_id ? 'with the assigned artist' : `with ${o.artistName} instead of ${best.artistName}`);
+    if ((o.targetGap ?? 0) > (best.targetGap ?? 0)) parts.push('helps a day further behind its target');
+    if ((o.targetGap ?? 0) < (best.targetGap ?? 0)) parts.push('on a day already closer to its target');
+    if (o.warnings.length > best.warnings.length) parts.push('more strain on the artist or studio');
+    if (o.warnings.length < best.warnings.length) parts.push('less strain on the artist or studio');
+    o.tradeoff = parts.join(', ') + '.';
+  }
+  return {
+    designId,
+    sessionHours: hours,
+    rules: `At most ${MAX_TATTOO_HOURS_PER_DAY} tattoo hours per artist per day; weekly offs, leave, stations and studio hours respected; revenue gaps are a tie-breaker, never a reason to overload.`,
+    recommended: out.slice(0, 3),
+    alternatives: out.slice(3, 10),
+  };
 }

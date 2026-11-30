@@ -102,6 +102,9 @@ export function recoveryCandidate(d: DesignMoney & { clientName: string | null; 
   if (DONE_STAGES.includes(d.stage)) {
     action = 'Collect the balance';
     reason = 'Tattoo done but money still due.';
+  } else if (d.stage === 'appointment_confirmed') {
+    action = 'Collect the balance at the tattoo appointment';
+    reason = 'Appointment confirmed; the balance is due on the day.';
   } else if (d.approvedNoAppointment) {
     action = 'Offer an appointment slot';
     reason = 'Design approved but no appointment booked.';
