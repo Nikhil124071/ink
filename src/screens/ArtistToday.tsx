@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ConnectGoogleChat } from '../components/ConnectGoogleChat';
+import { DraftSheet } from '../components/DraftSheet';
 import { listUpcomingEvents, type CalEvent } from '../google/calendarApi';
 import { enableApiUrl, isApiDisabled } from '../google/googleError';
 import { getNames } from '../google/peopleApi';
@@ -28,7 +29,6 @@ import {
   ChatIcon,
   ClockIcon,
   LotusArt,
-  MicIcon,
   PaletteIcon,
   ShivaArt,
   UserCircleIcon,
@@ -408,42 +408,6 @@ function MeTab() {
   );
 }
 
-function UpdateSheet({ onClose, onSend }: { onClose: () => void; onSend: () => void }) {
-  const [draft, setDraft] = useState(0);
-  return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" onClick={(e) => e.stopPropagation()}>
-        <div id="sheet-title" style={{ fontSize: 20, fontWeight: 700 }}>Update for Aarav</div>
-        <div className="muted" style={{ fontSize: 15 }}>AI wrote this for you. Pick one or speak your own.</div>
-        {drafts.map((t, i) => (
-          <button
-            key={t}
-            type="button"
-            className="option"
-            aria-pressed={draft === i}
-            onClick={() => setDraft(i)}
-            style={{ borderRadius: 16, borderColor: draft === i ? undefined : 'var(--border-strong)' }}
-          >
-            {t}
-          </button>
-        ))}
-        <div className="row" style={{ gap: 10 }}>
-          <button
-            type="button"
-            aria-label="Speak a message"
-            className="icon-btn"
-            style={{ width: 54, height: 54, borderRadius: '50%', border: '1.5px solid var(--border-button)' }}
-          >
-            <MicIcon size={22} />
-          </button>
-          <Button className="grow" onClick={onSend}>Send to client</Button>
-        </div>
-        <Button variant="ghost" onClick={onClose}>Cancel</Button>
-      </div>
-    </div>
-  );
-}
-
 export default function ArtistToday() {
   const [tab, setTab] = useState<TabKey>('today');
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -472,7 +436,9 @@ export default function ArtistToday() {
       </ScrollArea>
 
       {sheetOpen && (
-        <UpdateSheet
+        <DraftSheet
+          title="Update for Aarav"
+          drafts={drafts}
           onClose={() => setSheetOpen(false)}
           onSend={() => {
             setSheetOpen(false);

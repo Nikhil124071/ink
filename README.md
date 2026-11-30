@@ -30,9 +30,29 @@ Phone screens render in a 390×844 frame on desktop and full-screen on a phone.
 - `src/components/icons.tsx` — stroke icons and design thumbnails
 - `src/screens/*` — one file per screen
 
+## Hosting on Vercel (with the AI server)
+
+The `api/` folder holds Vercel serverless functions. Import the repo at https://vercel.com/new
+(framework: Vite, settings come from `vercel.json`) and add one environment variable:
+
+| Name | Value |
+| ---- | ----- |
+| `ANTHROPIC_API_KEY` | key from https://console.anthropic.com/settings/keys |
+
+Then add the Vercel address (e.g. `https://ink-xyz.vercel.app`) to the Google OAuth client's
+**Authorised JavaScript origins**. Every push to `main` redeploys automatically.
+
+### AI reply drafts (`POST /api/assist`)
+
+In a real Google Chat space the app asks the server for the client's mood and three reply drafts.
+The server checks the caller's Google token was issued to this app (an Internal app, so only
+Workspace staff), reads the last 30 messages with that token, and asks Claude (`claude-opus-5-5`,
+low effort, structured JSON output, server-side refusal fallback on). Drafts containing blanks such
+as `[time]` go into the message box for editing instead of being sent directly.
+
 ## Hosting (GitHub Pages)
 
-Live at **https://nikhil124071.github.io/ink/**. To publish a new version:
+Static copy (no AI server, so AI buttons are hidden) at **https://nikhil124071.github.io/ink/**. To publish a new version:
 
 ```bash
 npm run deploy

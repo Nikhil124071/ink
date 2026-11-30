@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { paths } from '../routes';
 import { AiBadge } from './ui';
@@ -50,9 +50,25 @@ export function SystemLine({ color = 'var(--text-4)', children }: { color?: stri
 }
 
 /** Message box at the bottom of a chat. Without `onSend` it is a static mock-up. */
-export function ChatComposer({ onSend, disabled }: { onSend?: (text: string) => Promise<void> | void; disabled?: boolean }) {
+export function ChatComposer({
+  onSend,
+  disabled,
+  prefill,
+}: {
+  onSend?: (text: string) => Promise<void> | void;
+  disabled?: boolean;
+  /** Put text in the box for editing; bump `n` to apply the same text again. */
+  prefill?: { text: string; n: number };
+}) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!prefill) return;
+    setText(prefill.text);
+    input.current?.focus();
+  }, [prefill]);
   const canSend = !!onSend && !!text.trim() && !sending && !disabled;
 
   return (
@@ -74,6 +90,7 @@ export function ChatComposer({ onSend, disabled }: { onSend?: (text: string) => 
       <label htmlFor="msg" className="visually-hidden">Message</label>
       <input
         id="msg"
+        ref={input}
         placeholder="Message"
         autoComplete="off"
         value={text}

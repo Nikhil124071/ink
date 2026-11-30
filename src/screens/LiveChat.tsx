@@ -2,13 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Bubble, ChatComposer, ChatHeader, IncomingMessage, OutgoingBubble, SystemLine } from '../components/chat';
 import { ConnectGoogleChat } from '../components/ConnectGoogleChat';
-import { PhoneScreen, ScrollArea } from '../components/ui';
+import { Notice, PhoneScreen, ScrollArea, Tag, type Tone } from '../components/ui';
+import { DraftSheet } from '../components/DraftSheet';
+import { AiUnavailable, getAssist, type Assist } from '../google/assistApi';
 import { FileIcon } from '../components/icons';
 import { getSpace, listMessages, sendMessage, spaceUrl, type ChatMessage, type ChatSpace } from '../google/chatApi';
 import { isAuthError, useGoogleChat } from '../google/GoogleChatProvider';
 import { getNames } from '../google/peopleApi';
 
 const POLL_MS = 8000;
+
+const moodTone: Record<string, Tone> = { Happy: 'green', Satisfied: 'green', Neutral: 'neutral', Frustrated: 'orange', Critical: 'red' };
 
 function time(iso: string) {
   const d = new Date(iso);
@@ -42,6 +46,36 @@ export default function LiveChat() {
   const [error, setError] = useState<string | null>(null);
   const [names, setNames] = useState<Map<string, string>>(new Map());
   const bottom = useRef<HTMLDivElement>(null);
+
+  // AI: mood + reply drafts from /api/assist. Recomputed only when a new message arrives.
+  const [ai, setAi] = useState<{ for: string; data?: Assist; error?: string; loading: boolean } | null>(null);
+  const [aiOff, setAiOff] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [prefill, setPrefill] = useState<{ text: string; n: number }>();
+  const lastName = messages?.at(-1)?.name ?? '';
+
+  const runAssist = useCallback(async () => {
+    if (!token || aiOff || !lastName) return;
+    setAi({ for: lastName, loading: true });
+    try {
+      setAi({ for: lastName, data: await getAssist(token, spaceName), loading: false });
+    } catch (e) {
+      if (e instanceof AiUnavailable) setAiOff(true);
+      else if (isAuthError(e)) disconnect();
+      setAi({ for: lastName, error: (e as Error).message, loading: false });
+    }
+  }, [token, aiOff, lastName, spaceName, disconnect]);
+
+  useEffect(() => {
+    // Read the mood once when the chat opens.
+    if (lastName && !ai) runAssist();
+  }, [lastName, ai, runAssist]);
+
+  const openSheet = () => {
+    setSheet(true);
+    if (!ai || (ai.for !== lastName && !ai.loading)) runAssist();
+  };
+  const mood = ai?.data?.mood;
 
   useEffect(() => {
     if (!token || !messages) return;
@@ -86,6 +120,11 @@ export default function LiveChat() {
   return (
     <PhoneScreen>
       <ChatHeader title={space?.displayName ?? 'Google Chat'} sub={`Google Chat space${members ? ` · ${members} members` : ''}`}>
+        {mood && (
+          <span title={mood.reason}>
+            <Tag tone={moodTone[mood.label] ?? 'neutral'}>{mood.label}</Tag>
+          </span>
+        )}
         <a href={spaceUrl(spaceName)} target="_blank" rel="noreferrer" className="role-pill" style={{ fontSize: 13, height: 32, padding: '0 12px' }}>
           Open
         </a>
@@ -122,10 +161,48 @@ export default function LiveChat() {
             {error && <SystemLine color="var(--red-text)">{error}</SystemLine>}
           </>
         )}
+        {mood && (mood.label === 'Frustrated' || mood.label === 'Critical') && (
+          <Notice style={{ fontSize: 13, lineHeight: 1.45, padding: '10px 12px' }}>
+            Only the team sees this · AI reads the client as {mood.label.toLowerCase()} ({mood.score}/100): {mood.reason}
+          </Notice>
+        )}
         <div ref={bottom} />
       </ScrollArea>
 
+      {token && !aiOff && messages && messages.length > 0 && (
+        <div className="row" style={{ padding: '0 14px 8px' }}>
+          <button type="button" className="chip chip--sm" onClick={openSheet} style={{ gap: 6 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, background: 'var(--ai-bg)', color: 'var(--ai-text)', padding: '2px 7px', borderRadius: 6 }}>AI</span>
+            Suggest a reply
+          </button>
+        </div>
+      )}
+
+      {sheet && (
+        <DraftSheet
+          title={`Reply in ${space?.displayName ?? 'this chat'}`}
+          drafts={ai?.data?.drafts ?? []}
+          loading={!!ai?.loading}
+          error={ai?.error}
+          onClose={() => setSheet(false)}
+          onEdit={(text) => {
+            setPrefill((p) => ({ text, n: (p?.n ?? 0) + 1 }));
+            setSheet(false);
+          }}
+          onSend={async (text) => {
+            try {
+              const m = await sendMessage(token!, spaceName, text);
+              setMessages((prev) => [...(prev ?? []), m]);
+              setSheet(false);
+            } catch (e) {
+              handle(e);
+            }
+          }}
+        />
+      )}
+
       <ChatComposer
+        prefill={prefill}
         disabled={!token}
         onSend={async (text) => {
           try {
