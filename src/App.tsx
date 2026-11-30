@@ -8,6 +8,7 @@ import DesignRequest from './screens/DesignRequest';
 import ClientIntel from './screens/ClientIntel';
 import Aftercare from './screens/Aftercare';
 import LiveChat from './screens/LiveChat';
+import RecoverBackend from './screens/RecoverBackend';
 
 const screens = [
   { to: paths.artist, title: 'Artist — My work today', role: 'Artist' },
@@ -56,6 +57,7 @@ export default function App() {
       <Route path={paths.ces} element={<DesignRequest />} />
       <Route path={paths.clients} element={<ClientIntel />} />
       <Route path={paths.aftercare} element={<Aftercare />} />
+      <Route path={paths.recover} element={<RecoverBackend />} />
       <Route path="*" element={<ScreenIndex />} />
     </Routes>
   );

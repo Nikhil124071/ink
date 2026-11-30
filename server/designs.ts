@@ -344,3 +344,15 @@ export async function summary(ctx: Ctx) {
       : {}),
   };
 }
+
+/** Links a Google Chat space to a design so the monitor can track it. */
+export async function linkChatSpace(ctx: Ctx, id: string, space: string) {
+  if (!/^spaces\/[\w-]+$/.test(space ?? '')) throw badRequest('Invalid Chat space.');
+  const r = await loadDesignRow(ctx, id);
+  assertCan(ctx.user, 'assign', { studioCode: r.studio_code, clusterId: r.cluster_id ?? undefined });
+  const taken = await ctx.db.query<{ id: string }>(`select id from designs where chat_space = $1 and id <> $2`, [space, id]);
+  if (taken[0]) throw badRequest(`That space is already linked to ${taken[0].id}.`);
+  await ctx.db.query(`update designs set chat_space = $2 where id = $1`, [id, space]);
+  await audit(ctx, 'design.link_chat', id, 'ok');
+  return getDesign(ctx, id);
+}

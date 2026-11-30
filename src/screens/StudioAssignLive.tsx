@@ -53,7 +53,10 @@ export function LiveAssign() {
   async function makeSpace() {
     if (!token || !done) return;
     try {
-      const s = await createSpace(token, `${done.studioCode} | ${done.id} | ${done.clientName ?? 'Client'}`, [], myEmail);
+      // The monitor account (if configured) joins every design space so the server can track the SLA.
+      const monitor = import.meta.env.VITE_CHAT_MONITOR_EMAIL as string | undefined;
+      const s = await createSpace(token, `${done.studioCode} | ${done.id} | ${done.clientName ?? 'Client'}`, monitor ? [monitor] : [], myEmail);
+      await call(`designs/${done.id}/chat`, { method: 'PUT', body: { space: s.name } });
       setSpace(s.name);
     } catch (e) {
       setError((e as Error).message);
@@ -67,7 +70,7 @@ export function LiveAssign() {
           {done.id} assigned to {done.artistName}. Stage: {stageLabel(done.stage)}. Recorded with the reason in the assignment history.
         </div>
         {token && !space && <Button variant="outline" onClick={makeSpace}>Create the Google Chat space</Button>}
-        {space && <Notice>Google Chat space created. Linking it to {done.id} arrives with the Chat sync job.</Notice>}
+        {space && <div className="success-box" style={{ fontSize: 15, padding: 14 }}>Google Chat space created and linked to {done.id}. Replies are now tracked against the 2-working-hour SLA.</div>}
         {error && <Notice>{error}</Notice>}
         <Button
           onClick={() => {

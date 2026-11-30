@@ -2,7 +2,7 @@
  * One router for every API path. Vercel files in api/ forward here, and so does the
  * local dev server, so production and development run the same code.
  */
-import { archiveDesign, assignDesign, changeStage, createDesign, getDesign, listDesigns, recommendForDesign, summary } from './designs';
+import { archiveDesign, assignDesign, changeStage, createDesign, getDesign, linkChatSpace, listDesigns, recommendForDesign, summary } from './designs';
 import { badRequest, endpoint, json, notFound, type Ctx } from './http';
 import type { Db } from './db';
 import { ROLE_LABEL } from '../src/core/domain';
@@ -68,6 +68,7 @@ route('DELETE', '/api/designs/:id', async (ctx, p) => {
 });
 route('GET', '/api/designs/:id/recommendations', async (ctx, p) => json(await recommendForDesign(ctx, p.id)));
 route('POST', '/api/designs/:id/assign', async (ctx, p) => json(await assignDesign(ctx, p.id, await body(ctx))));
+route('PUT', '/api/designs/:id/chat', async (ctx, p) => json(await linkChatSpace(ctx, p.id, String((await body(ctx)).space ?? ''))));
 route('GET', '/api/summary', async (ctx) => json(await summary(ctx)));
 
 /** Handles any /api/... request. `db` is injected in tests. */

@@ -8,4 +8,5 @@ export const paths = {
   ces: '/ces',
   clients: '/clients',
   aftercare: '/aftercare',
+  recover: '/admin/recover-backend',
 } as const;
