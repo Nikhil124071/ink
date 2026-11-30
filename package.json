@@ -10,7 +10,8 @@
     "typecheck": "tsc -b && tsc -p tsconfig.api.json",
     "deploy": "bash scripts/deploy-pages.sh",
     "test": "vitest run",
-    "db:migrate": "tsx scripts/migrate.ts"
+    "db:migrate": "tsx scripts/migrate.ts",
+    "ai:benchmark": "tsx scripts/ai-benchmark.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

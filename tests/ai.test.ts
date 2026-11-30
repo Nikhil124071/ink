@@ -101,3 +101,24 @@ describe('gemini adapter', () => {
     expect(out.inputTokens).toBe(900);
   });
 });
+
+import { benchmarkCases, scoreCase, summarise } from '../server/ai/benchmark';
+describe('benchmark harness (synthetic)', () => {
+  it('has at least 50 labelled cases across tones and languages', () => {
+    const c = benchmarkCases();
+    expect(c.length).toBeGreaterThanOrEqual(50);
+    expect(new Set(c.map((x) => x.expect))).toEqual(new Set(['positive', 'neutral', 'negative']));
+  });
+  it('flags a draft that invents a time the client never mentioned', () => {
+    const c = benchmarkCases()[0];
+    const s = scoreCase(c, { mood: { label: 'Happy', score: 90, reason: 'x', confidence: 0.9 }, drafts: ['See you tomorrow at 5 pm'], provider: 'rules', model: 'x' }, 10);
+    expect(s.hallucinations).toBeGreaterThan(0);
+  });
+  it('scores the rules engine end to end', async () => {
+    const rows = [];
+    for (const c of benchmarkCases()) rows.push(scoreCase(c, await assist(c.turns, { realClientData: false, purpose: 'b', providers: [], env: env({ AI_PROVIDERS: 'none' }), now: Date.parse('2026-11-30T08:00:00Z') }), 1));
+    const s = summarise(rows, { inT: 0, outT: 0, usd: 0 });
+    expect(s.structuredValidPct).toBe(100);
+    expect(s.draftsWithInventedCommitments).toBe(0);
+  });
+});

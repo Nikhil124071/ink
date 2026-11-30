@@ -22,8 +22,8 @@ export const PRICES: Record<string, [number, number]> = {
   'claude-opus-5-5': [4, 20],
   'claude-sonnet-5-5': [2, 10],
   'claude-haiku-5-5': [0.1, 0.5],
-  'gemini-2.5-flash': [0.3, 2.5], // approximate, check ai.google.dev/pricing
-  'gemini-2.5-pro': [1.25, 10], // approximate
+  // Gemini prices are NOT verified (pricing page unreachable from the build environment).
+  // Fill from https://ai.google.dev/gemini-api/docs/pricing before using Gemini cost figures.
 };
 export const costUsd = (model: string, inT: number, outT: number) => {
   const p = PRICES[model] ?? [0, 0];
@@ -152,6 +152,7 @@ export type AssistOutcome = AssistResult & {
   model: string;
   /** Why the rules engine answered, when it did. */
   note?: string;
+  usage?: { inputTokens: number; outputTokens: number; costUsd: number | null };
 };
 
 export type GatewayOpts = {
@@ -204,7 +205,12 @@ export async function assist(turns: Turn[], opts: GatewayOpts): Promise<AssistOu
       try {
         const out = await p.assist(call);
         await logUsage(opts.db, { provider: p.name, model: out.model, purpose: opts.purpose, designId: opts.designId, inT: out.inputTokens, outT: out.outputTokens, result: 'ok' });
-        return { ...out.result, provider: p.name, model: out.model };
+        return {
+          ...out.result,
+          provider: p.name,
+          model: out.model,
+          usage: { inputTokens: out.inputTokens, outputTokens: out.outputTokens, costUsd: PRICES[out.model] ? costUsd(out.model, out.inputTokens, out.outputTokens) : null },
+        };
       } catch (e) {
         const retry = e instanceof RetryableError && attempt === 0;
         await logUsage(opts.db, { provider: p.name, model: p.model, purpose: opts.purpose, designId: opts.designId, result: retry ? 'retry' : 'error' });
