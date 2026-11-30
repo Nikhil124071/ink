@@ -271,8 +271,9 @@ export default function Leadership() {
   const [chosen, setChosen] = useState(!!asked);
   // Signed-in leadership lands on the overview once sign-in finishes, unless they already picked a view.
   useEffect(() => {
-    if (api.status === 'ready' && !chosen) setView('overview');
-  }, [api.status, chosen]);
+    const exec = ['system_admin', 'director', 'director_artistry', 'director_revenue', 'design_ops_manager', 'cluster_manager'].includes(api.me?.role ?? '');
+    if (api.status === 'ready' && !chosen) setView(exec ? 'overview' : 'ops');
+  }, [api.status, api.me?.role, chosen]);
   const pick = (v: View) => (setChosen(true), setView(v));
   return (
     <div className="desk">

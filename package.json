@@ -17,6 +17,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
     "@electric-sql/pglite": "^0.3.7",
+    "buffer": "^6.0.3",
     "postgres": "^3.4.7",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

@@ -18,7 +18,8 @@ export interface Db {
 const MIGRATIONS_DIR = fileURLToPath(new URL('../db/migrations/', import.meta.url));
 
 /** Applies db/migrations/*.sql in order, once each, recorded in schema_migrations. */
-export async function migrate(db: Db, opts: { stubSupabaseAuth?: boolean } = {}) {
+/** `files` is used where there is no file system (the in-browser demo); otherwise db/migrations is read. */
+export async function migrate(db: Db, opts: { stubSupabaseAuth?: boolean; files?: { name: string; sql: string }[] } = {}) {
   if (opts.stubSupabaseAuth) {
     await db.query(`create schema if not exists auth`);
     await db.query(`create or replace function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('app.jwt', true), ''), '{}')::jsonb $$`);
@@ -26,9 +27,9 @@ export async function migrate(db: Db, opts: { stubSupabaseAuth?: boolean } = {})
   await db.query(`create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())`);
   const done = new Set((await db.query<{ name: string }>(`select name from schema_migrations`)).map((r) => r.name));
   const applied: string[] = [];
-  for (const name of readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort()) {
+  const files = opts.files ?? readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).map((name) => ({ name, sql: readFileSync(MIGRATIONS_DIR + name, 'utf8') }));
+  for (const { name, sql } of [...files].sort((a, b) => a.name.localeCompare(b.name))) {
     if (done.has(name)) continue;
-    const sql = readFileSync(MIGRATIONS_DIR + name, 'utf8');
     await db.tx(async (t) => {
       await t.query(sql);
       await t.query(`insert into schema_migrations(name) values ($1)`, [name]);
@@ -70,10 +71,10 @@ export async function connectPostgres(url: string): Promise<Db> {
   return Object.assign(wrap(sql as unknown as Conn), { close: () => sql.end({ timeout: 5 }) });
 }
 
-export async function connectPglite(dataDir?: string): Promise<Db> {
+export async function connectPglite(dataDir?: string, opts: { relaxedDurability?: boolean } = {}): Promise<Db> {
   const { PGlite } = await import('@electric-sql/pglite');
   const { btree_gist } = await import('@electric-sql/pglite/contrib/btree_gist');
-  const pg = new PGlite({ dataDir, extensions: { btree_gist } });
+  const pg = new PGlite({ dataDir, extensions: { btree_gist }, relaxedDurability: opts.relaxedDurability });
   type Q = { query: typeof pg.query; exec: typeof pg.exec };
   const wrap = (c: Q): Db => ({
     kind: 'pglite',

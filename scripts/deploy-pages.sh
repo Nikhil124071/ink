@@ -7,7 +7,8 @@ cd "$(dirname "$0")/.."
 remote_url=$(git remote get-url origin)
 repo=$(basename -s .git "$remote_url")
 
-BASE_PATH="/$repo/" npm run build
+# The Pages site runs the full platform in the browser on simulated data (see src/demo/browserApi.ts).
+BASE_PATH="/$repo/" VITE_DEMO_BACKEND=true VITE_ALLOW_DEV_USERS=true npm run build
 cp dist/index.html dist/404.html   # lets deep links like /ink/studio load the app
 touch dist/.nojekyll
 

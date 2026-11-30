@@ -31,7 +31,7 @@ export function DevPersona() {
         alignItems: 'center',
       }}
     >
-      <label htmlFor="dev-persona">Test persona</label>
+      <label htmlFor="dev-persona">{import.meta.env.VITE_DEMO_BACKEND === 'true' ? 'Demo · view as' : 'Test persona'}</label>
       <select
         id="dev-persona"
         value={devUser ?? ''}
@@ -46,6 +46,16 @@ export function DevPersona() {
         <option value="">Google sign-in</option>
       </select>
       <span aria-live="polite">{status === 'ready' ? '●' : '○'}</span>
+      {import.meta.env.VITE_DEMO_BACKEND === 'true' && (
+        <button
+          type="button"
+          title="Delete this browser's demo data and start fresh"
+          onClick={() => import('../demo/browserApi').then((m) => m.resetDemoData())}
+          style={{ background: 'transparent', color: 'var(--text-2)', border: '1px solid var(--border-strong)', borderRadius: 8, fontSize: 12, padding: '2px 6px', cursor: 'pointer' }}
+        >
+          Reset
+        </button>
+      )}
     </div>
   );
 }

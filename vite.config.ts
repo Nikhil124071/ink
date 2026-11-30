@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin, type ViteDevServer, type PreviewServer } from 'vite';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 /**
@@ -47,7 +48,15 @@ function localApi(): Plugin {
 }
 
 // BASE_PATH is set when building for GitHub Pages (served at /<repo>/).
+// VITE_DEMO_BACKEND=true (GitHub Pages): the server code is bundled into the page and runs on an
+// in-browser PostgreSQL. The few Node modules it imports are replaced by small browser stand-ins.
+const demo = process.env.VITE_DEMO_BACKEND === 'true';
+const shim = (f: string) => fileURLToPath(new URL(`./src/demo/shims/${f}`, import.meta.url));
+
 export default defineConfig({
   base: process.env.BASE_PATH ?? '/',
   plugins: [react(), localApi()],
+  resolve: demo ? { alias: { 'node:crypto': shim('crypto.ts'), 'node:fs': shim('fs.ts'), 'node:url': shim('url.ts'), postgres: shim('postgres.ts') } } : undefined,
+  optimizeDeps: { exclude: ['@electric-sql/pglite'] },
+  build: { target: 'es2022' },
 });

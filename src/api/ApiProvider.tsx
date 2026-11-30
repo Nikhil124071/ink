@@ -32,6 +32,8 @@ type Api = {
 const Ctx = createContext<Api | null>(null);
 const DEV = import.meta.env.DEV || import.meta.env.VITE_ALLOW_DEV_USERS === 'true';
 const DEV_KEY = 'aliens.devUser';
+// The public demo opens as the Director (sees every screen); local development as a Studio Manager.
+const DEFAULT_PERSONA = import.meta.env.VITE_DEMO_BACKEND === 'true' ? 'director@sim.aliens.test' : 'sm@sim.aliens.test';
 
 export class ApiError extends Error {
   constructor(
@@ -47,9 +49,9 @@ export function ApiProvider({ children }: { children: ReactNode }) {
   const [devUser, setDevUserState] = useState<string | null>(() => {
     if (!DEV) return null;
     try {
-      return localStorage.getItem(DEV_KEY) ?? 'sm@sim.aliens.test';
+      return localStorage.getItem(DEV_KEY) ?? DEFAULT_PERSONA;
     } catch {
-      return 'sm@sim.aliens.test';
+      return DEFAULT_PERSONA;
     }
   });
   const [status, setStatus] = useState<Status>('checking');
