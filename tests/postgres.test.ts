@@ -49,6 +49,18 @@ run('real PostgreSQL', () => {
     expect(rs.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 200, 200, 200, 200, 200, 201]);
   });
 
+  it('five reservations of the same slot at once: exactly one wins, four get a clear conflict', async () => {
+    const d = (await call('sm', 'POST', '/api/designs', design())).body.design;
+    const a = (await db.query<{ id: string; weekly_off: string[] }>(`select id, weekly_off from artists where studio_code = 'SIM01' order by id limit 1`))[0];
+    const { addDays, weekdayOf } = await import('../src/core/reversePlan');
+    let day = addDays(new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10), 20);
+    while (a.weekly_off.includes(weekdayOf(day))) day = addDays(day, 1);
+    const rs = await Promise.all(
+      Array.from({ length: 5 }, (_, i) => call('sm', 'POST', '/api/appointments', { designId: d.id, artistId: a.id, date: day, start: '11:00', end: '13:00', idempotencyKey: `race-${Date.now()}-${i}` })),
+    );
+    expect(rs.map((r) => r.status).sort()).toEqual([201, 409, 409, 409, 409]);
+  });
+
   it('row-level security: a non-superuser database role sees only its studio', async () => {
     await db.query(`do $$ begin if not exists (select 1 from pg_roles where rolname = 'app_reader') then create role app_reader nologin; end if; end $$`);
     await db.query(`grant usage on schema public, auth to app_reader; grant select on all tables in schema public to app_reader; grant execute on all functions in schema auth, public to app_reader`);

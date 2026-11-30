@@ -1,0 +1,352 @@
+/**
+ * Appointment registry (§24, §25), migrated from the old ADI Appointments module.
+ * Behaviour mirrors the old Live_Tests A1–A18 and calendar tests; see tests/appointments.test.ts.
+ *
+ * States: reserved (tentative hold) → pending_confirmation → confirmed → completed
+ *         reserved / pending → expired (hold elapsed) · any active → cancelled · confirmed/reserved → rescheduled (new record)
+ */
+import { randomBytes } from 'node:crypto';
+import { z } from 'zod';
+import type { Complexity, Role, Weekday } from '../src/core/domain';
+import { assertCan } from '../src/core/permissions';
+import { addDays, earliestFeasibleDate, reversePlan, weekdayOf } from '../src/core/reversePlan';
+import type { Db } from './db';
+import { audit, badRequest, HttpError, notFound, type Ctx } from './http';
+
+const ACTIVE = ['reserved', 'pending_confirmation', 'confirmed'];
+/** Roles allowed to cancel a CONFIRMED appointment (old rule A13: not the Studio Manager). */
+const CAN_CANCEL_CONFIRMED: Role[] = ['cluster_manager', 'design_ops_manager', 'director', 'director_revenue', 'system_admin'];
+export const SESSION_HOURS: Record<Complexity, number> = { small: 2, medium: 3, large: 5, complex: 6 };
+const DEFAULT_HOLD_HOURS = 24;
+
+const ist = (date: string, time: string) => new Date(`${date}T${time}:00+05:30`);
+const istDate = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+const istTime = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(11, 16);
+
+export const Slot = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD.'),
+  start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Start time must be HH:MM.'),
+  end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'End time must be HH:MM.'),
+});
+
+type Row = {
+  id: string;
+  studio_code: string;
+  cluster_id: string | null;
+  artist_id: string;
+  station: string | null;
+  design_id: string;
+  starts_at: string;
+  ends_at: string;
+  expected_revenue: string;
+  state: string;
+  hold_until: string | null;
+  version: number;
+  data_source: string;
+};
+
+function present(r: Row) {
+  const s = new Date(r.starts_at);
+  const e = new Date(r.ends_at);
+  return {
+    id: r.id,
+    studioCode: r.studio_code,
+    artistId: r.artist_id,
+    station: r.station,
+    designId: r.design_id,
+    date: istDate(s),
+    start: istTime(s),
+    end: istTime(e),
+    expectedRevenue: Number(r.expected_revenue),
+    state: r.state,
+    holdUntil: r.hold_until ? new Date(r.hold_until).toISOString() : null,
+    dataSource: r.data_source,
+  };
+}
+
+async function load(ctx: Ctx, id: string) {
+  const r = (await ctx.db.query<Row>(`select a.*, s.cluster_id from appointments a join studios s on s.code = a.studio_code where a.id = $1`, [id]))[0];
+  if (!r) throw notFound('Appointment not found.');
+  try {
+    assertCan(ctx.user, 'view', { studioCode: r.studio_code, clusterId: r.cluster_id ?? undefined });
+  } catch {
+    throw notFound('Appointment not found.');
+  }
+  return r;
+}
+
+function validateSlot(slot: z.infer<typeof Slot>, now: Date) {
+  const s = ist(slot.date, slot.start);
+  const e = ist(slot.date, slot.end);
+  if (Number.isNaN(s.getTime()) || istDate(s) !== slot.date) throw badRequest('That date does not exist.');
+  if (!(e > s)) throw badRequest('End time must be after the start time.');
+  if (s < now) throw badRequest('That time has already passed.');
+  return { s, e };
+}
+
+async function artistWorks(db: Db, artistId: string, date: string) {
+  const a = (await db.query<{ weekly_off: Weekday[]; studio_code: string; active: boolean }>(`select weekly_off, studio_code, active from artists where id = $1`, [artistId]))[0];
+  if (!a?.active) throw badRequest('Unknown or inactive artist.');
+  if (a.weekly_off.includes(weekdayOf(date))) throw badRequest(`That is the artist's weekly off (${weekdayOf(date)}).`);
+  const leave = await db.query(`select 1 from leave where artist_id = $1 and $2::date between from_day and to_day`, [artistId, date]);
+  if (leave.length) throw badRequest('The artist is on leave that day.');
+  return a;
+}
+
+function overlapMessage(e: unknown, slot: { date: string }, artistId: string, station?: string | null) {
+  const m = String((e as Error).message);
+  if (m.includes('no_artist_overlap')) return new HttpError(409, `This slot is no longer free: artist overlap ${artistId} ${slot.date}.`);
+  if (m.includes('no_station_overlap')) return new HttpError(409, `This slot is no longer free: station overlap ${station} ${slot.date}.`);
+  return null;
+}
+
+async function createTasks(db: Db, apptId: string, designId: string, artistId: string, date: string) {
+  const a = (await db.query<{ weekly_off: Weekday[] }>(`select weekly_off from artists where id = $1`, [artistId]))[0];
+  const hol = (await db.query<{ day: string }>(`select to_char(day,'YYYY-MM-DD') as day from holidays`)).map((h) => h.day);
+  for (const t of reversePlan(date, a.weekly_off, hol))
+    await db.query(`insert into design_tasks(appointment_id, design_id, step, due, mandatory, owner_role) values ($1,$2,$3,$4,$5,$6)`, [apptId, designId, t.step, t.due, t.mandatory, t.owner]);
+}
+const cancelTasks = (db: Db, apptId: string) => db.query(`update design_tasks set state = 'cancelled', updated_at = now() where appointment_id = $1 and state = 'open'`, [apptId]);
+
+async function history(db: Db, apptId: string, action: string, from: string | null, to: string | null, by: string | null, detail?: string) {
+  await db.query(`insert into appointment_history(appointment_id, action, from_state, to_state, by_user, detail) values ($1,$2,$3,$4,$5,$6)`, [apptId, action, from, to, by, detail ?? null]);
+}
+
+/** Releases holds whose time has passed (old apExpiryTick). Safe to run any time. */
+export async function expireHolds(db: Db, now = new Date()) {
+  const rows = await db.query<{ id: string; state: string }>(
+    `update appointments set state = 'expired', updated_at = now() where state in ('reserved','pending_confirmation') and hold_until < $1 returning id, 'reserved' as state`,
+    [now.toISOString()],
+  );
+  for (const r of rows) {
+    await cancelTasks(db, r.id);
+    await history(db, r.id, 'expire', 'reserved', 'expired', null, 'Reservation expired');
+  }
+  return { expired: rows.length };
+}
+
+const Reserve = Slot.extend({
+  designId: z.string().min(3),
+  artistId: z.string().min(2),
+  station: z.string().max(20).optional(),
+  holdHours: z.number().min(0.01).max(168).optional(),
+  idempotencyKey: z.string().min(8).max(100),
+});
+
+export async function reserve(ctx: Ctx, input: unknown) {
+  const p = Reserve.safeParse(input);
+  if (!p.success) throw badRequest(p.error.issues.map((i) => i.message).join(' '));
+  const b = p.data;
+  const existing = (await ctx.db.query<Row>(`select a.*, null as cluster_id from appointments a where idempotency_key = $1`, [b.idempotencyKey]))[0];
+  if (existing) return { created: false, appointment: present(existing) }; // A2: retry with the same key
+  const { s, e } = validateSlot(b, ctx.now); // A6–A8
+  const design = (await ctx.db.query<{ studio_code: string; cluster_id: string | null; client_id: string; tattoo_value: string; data_source: string; archived_at: string | null }>(
+    `select d.studio_code, s.cluster_id, d.client_id, d.tattoo_value, d.data_source, d.archived_at from designs d join studios s on s.code = d.studio_code where d.id = $1`,
+    [b.designId],
+  ))[0];
+  if (!design || design.archived_at) throw notFound('Design not found.');
+  try {
+    assertCan(ctx.user, 'view', { studioCode: design.studio_code, clusterId: design.cluster_id ?? undefined, ownerIds: [] });
+  } catch {
+    throw notFound('Design not found.');
+  }
+  assertCan(ctx.user, 'assign', { studioCode: design.studio_code, clusterId: design.cluster_id ?? undefined });
+  await artistWorks(ctx.db, b.artistId, b.date);
+  await expireHolds(ctx.db, ctx.now); // A17: an elapsed hold never blocks a new reservation
+
+  const id = `APT-${istDate(ctx.now).slice(2).replace(/-/g, '')}-${randomBytes(3).toString('hex').toUpperCase()}`;
+  try {
+    await ctx.db.tx(async (t) => {
+      await t.query(
+        `insert into appointments(id, idempotency_key, studio_code, artist_id, station, design_id, client_id, starts_at, ends_at, expected_revenue, state, hold_until, created_by, data_source)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'reserved',$11,$12,$13)`,
+        [id, b.idempotencyKey, design.studio_code, b.artistId, b.station ?? null, b.designId, design.client_id, s.toISOString(), e.toISOString(),
+          Number(design.tattoo_value), new Date(ctx.now.getTime() + (b.holdHours ?? DEFAULT_HOLD_HOURS) * 3_600_000).toISOString(), ctx.user.id, design.data_source],
+      );
+      await history(t, id, 'reserve', null, 'reserved', ctx.user.id);
+      await createTasks(t, id, b.designId, b.artistId, b.date); // A12a
+    });
+  } catch (err) {
+    const again = (await ctx.db.query<Row>(`select a.*, null as cluster_id from appointments a where idempotency_key = $1`, [b.idempotencyKey]))[0];
+    if (again) return { created: false, appointment: present(again) };
+    throw overlapMessage(err, b, b.artistId, b.station) ?? err; // A3, A4
+  }
+  await audit(ctx, 'appointment.reserve', id, 'ok');
+  return { created: true, appointment: present((await ctx.db.query<Row>(`select a.*, null as cluster_id from appointments a where id = $1`, [id]))[0]) };
+}
+
+async function transition(ctx: Ctx, id: string, from: string[], to: string, action: string, extra: (t: Db, r: Row) => Promise<void> = async () => {}, detail?: string) {
+  const r = await load(ctx, id);
+  assertCan(ctx.user, 'assign', { studioCode: r.studio_code, clusterId: r.cluster_id ?? undefined });
+  await expireHolds(ctx.db, ctx.now);
+  const fresh = (await ctx.db.query<Row>(`select a.*, null as cluster_id from appointments a where id = $1`, [id]))[0];
+  if (!from.includes(fresh.state)) throw badRequest(`An appointment cannot go from ${fresh.state.replace(/_/g, ' ')} to ${to.replace(/_/g, ' ')}.`); // A10
+  await ctx.db.tx(async (t) => {
+    const n = await t.query(`update appointments set state = $2, version = version + 1, updated_at = now() where id = $1 and state = $3 returning id`, [id, to, fresh.state]);
+    if (!n.length) throw new HttpError(409, 'The appointment changed a moment ago. Refresh and try again.');
+    await history(t, id, action, fresh.state, to, ctx.user.id, detail);
+    await extra(t, fresh);
+  });
+  await audit(ctx, `appointment.${action}`, id, 'ok');
+  return present((await ctx.db.query<Row>(`select a.*, null as cluster_id from appointments a where id = $1`, [id]))[0]);
+}
+
+export const requestConfirmation = (ctx: Ctx, id: string) =>
+  transition(ctx, id, ['reserved'], 'pending_confirmation', 'request_confirmation', (t) => t.query(`update appointments set confirmation_requested_at = now() where id = $1`, [id]).then(() => {}));
+
+/** A12: confirmed only after a confirmation request AND written evidence (client reply, payment note). */
+export function confirm(ctx: Ctx, id: string, evidence?: string) {
+  if (!evidence?.trim()) throw badRequest('Add the evidence of the client confirming (their reply or the payment note).');
+  return transition(ctx, id, ['pending_confirmation'], 'confirmed', 'confirm', async (t, r) => {
+    await t.query(`update appointments set confirmation_evidence = $2, hold_until = null where id = $1`, [id, evidence.trim()]);
+    await t.query(`update designs set tattoo_date = $2::date, stage = case when stage = 'approved' then 'appointment_confirmed'::design_stage else stage end where id = $1`, [r.design_id, istDate(new Date(r.starts_at))]);
+  }, evidence.trim().slice(0, 200));
+}
+
+export async function cancel(ctx: Ctx, id: string, reason?: string) {
+  if (!reason?.trim()) throw badRequest('Give a reason for cancelling.');
+  const r = await load(ctx, id);
+  if (r.state === 'confirmed' && !CAN_CANCEL_CONFIRMED.includes(ctx.user.role)) throw new HttpError(403, 'A confirmed appointment can only be cancelled by a Cluster Manager or above.'); // A13
+  return transition(ctx, id, ACTIVE, 'cancelled', 'cancel', async (t) => {
+    await t.query(`update appointments set cancel_reason = $2 where id = $1`, [id, reason.trim()]);
+    await cancelTasks(t, id); // A13a, A14
+  }, reason.trim());
+}
+
+export async function complete(ctx: Ctx, id: string) {
+  return transition(ctx, id, ['confirmed'], 'completed', 'complete', async (t, r) => {
+    await t.query(`update designs set stage = 'tattoo_completed', stage_since = now() where id = $1 and stage in ('appointment_confirmed','approved')`, [r.design_id]);
+    await t.query(`update design_tasks set state = 'done', updated_at = now() where appointment_id = $1 and state = 'open'`, [id]);
+  });
+}
+
+/** A11: rescheduling creates a NEW record; the old one is marked rescheduled and its tasks cancelled. */
+export async function reschedule(ctx: Ctx, id: string, input: unknown) {
+  const p = Slot.extend({ artistId: z.string().optional(), station: z.string().optional(), idempotencyKey: z.string().min(8) }).safeParse(input);
+  if (!p.success) throw badRequest(p.error.issues.map((i) => i.message).join(' '));
+  const r = await load(ctx, id);
+  if (!['reserved', 'pending_confirmation', 'confirmed'].includes(r.state)) throw badRequest('Only an active appointment can be rescheduled.');
+  // Release the old slot first, so the new one may overlap it.
+  await transition(ctx, id, ['reserved', 'pending_confirmation', 'confirmed'], 'rescheduled', 'reschedule', (t) => cancelTasks(t, id).then(() => {}));
+  try {
+    const res = await reserve(ctx, { designId: r.design_id, artistId: p.data.artistId ?? r.artist_id, station: p.data.station ?? r.station ?? undefined, date: p.data.date, start: p.data.start, end: p.data.end, idempotencyKey: p.data.idempotencyKey });
+    await ctx.db.query(`update appointments set rescheduled_to = $2 where id = $1`, [id, res.appointment.id]);
+    return res.appointment;
+  } catch (e) {
+    // New slot failed: put the old appointment back as it was.
+    await ctx.db.query(`update appointments set state = $2 where id = $1`, [id, r.state]);
+    await ctx.db.query(`update design_tasks set state = 'open' where appointment_id = $1 and state = 'cancelled'`, [id]);
+    await history(ctx.db, id, 'reschedule_reverted', 'rescheduled', r.state, ctx.user.id);
+    throw e;
+  }
+}
+
+export async function listAppointments(ctx: Ctx, q: { studio?: string; from?: string; to?: string; designId?: string; artistId?: string }) {
+  const params: unknown[] = [];
+  const where: string[] = [];
+  if (q.designId) where.push(`a.design_id = $${params.push(q.designId)}`);
+  if (q.artistId) where.push(`a.artist_id = $${params.push(q.artistId)}`);
+  if (q.studio) where.push(`a.studio_code = $${params.push(q.studio)}`);
+  if (q.from) where.push(`a.starts_at >= $${params.push(ist(q.from, '00:00').toISOString())}`);
+  if (q.to) where.push(`a.starts_at < $${params.push(ist(addDays(q.to, 1), '00:00').toISOString())}`);
+  const rows = await ctx.db.query<Row>(
+    `select a.*, s.cluster_id from appointments a join studios s on s.code = a.studio_code ${where.length ? `where ${where.join(' and ')}` : ''} order by a.starts_at limit 500`,
+    params,
+  );
+  return rows
+    .filter((r) => {
+      try {
+        assertCan(ctx.user, 'view', { studioCode: r.studio_code, clusterId: r.cluster_id ?? undefined });
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .map(present);
+}
+
+// ── Appointment recommendation (§24) ────────────────────────────────────────
+
+export type SlotSuggestion = { artistId: string; artistName: string; date: string; start: string; end: string; station: string | null; score: number; reasons: string[] };
+
+/**
+ * Suggests tattoo slots for a design: the assigned artist first, then other eligible artists
+ * of the studio. Respects each artist's weekly off, leave, existing bookings, station
+ * capacity, studio hours, the reverse-planning lead time, and favours days with the largest
+ * revenue-target gap. Deterministic: same data, same answer.
+ */
+export async function recommendSlots(ctx: Ctx, designId: string, opts: { days?: number } = {}) {
+  const d = (await ctx.db.query<{ studio_code: string; cluster_id: string | null; artist_id: string | null; complexity: Complexity; stage: string; tattoo_value: string }>(
+    `select d.studio_code, s.cluster_id, d.artist_id, d.complexity, d.stage, d.tattoo_value from designs d join studios s on s.code = d.studio_code where d.id = $1 and d.archived_at is null`,
+    [designId],
+  ))[0];
+  if (!d) throw notFound('Design not found.');
+  const target = { studioCode: d.studio_code, clusterId: d.cluster_id ?? undefined };
+  try {
+    assertCan(ctx.user, 'view', target);
+  } catch {
+    throw notFound('Design not found.'); // never confirm another studio's IDs exist
+  }
+  assertCan(ctx.user, 'assign', target);
+  const hours = SESSION_HOURS[d.complexity];
+  const today = istDate(ctx.now);
+  const artists = await ctx.db.query<{ id: string; name: string; weekly_off: Weekday[] }>(
+    `select id, name, weekly_off from artists where active and studio_code = $1 and (id = $2 or level in ('senior','expert','pro')) order by (id = $2) desc, id limit 6`,
+    [d.studio_code, d.artist_id],
+  );
+  const stations = (await ctx.db.query<{ code: string }>(`select code from stations where studio_code = $1 and active order by code`, [d.studio_code])).map((r) => r.code);
+  const until = addDays(today, opts.days ?? 21);
+  const busy = await ctx.db.query<{ artist_id: string; station: string | null; starts_at: string; ends_at: string }>(
+    `select artist_id, station, starts_at, ends_at from appointments where studio_code = $1 and state in ('reserved','pending_confirmation','confirmed') and starts_at < $2`,
+    [d.studio_code, ist(until, '23:59').toISOString()],
+  );
+  const leave = await ctx.db.query<{ artist_id: string; from_day: string; to_day: string }>(`select artist_id, to_char(from_day,'YYYY-MM-DD') from_day, to_char(to_day,'YYYY-MM-DD') to_day from leave where to_day >= $1`, [today]);
+  const targets = await ctx.db.query<{ day: string; target: string }>(`select to_char(day,'YYYY-MM-DD') as day, target from revenue_targets where studio_code = $1 and scenario = 'M1' and day between $2 and $3`, [d.studio_code, today, until]);
+  const booked = new Map<string, number>();
+  for (const b of await ctx.db.query<{ day: string; v: string }>(`select to_char(starts_at at time zone 'Asia/Kolkata','YYYY-MM-DD') as day, sum(expected_revenue)::text as v from appointments where studio_code = $1 and state in ('reserved','pending_confirmation','confirmed') group by 1`, [d.studio_code]))
+    booked.set(b.day, Number(b.v));
+  const gap = (day: string) => {
+    const t = targets.find((x) => x.day === day);
+    return t ? Number(t.target) - (booked.get(day) ?? 0) : null;
+  };
+
+  const overlaps = (aS: number, aE: number, bS: string, bE: string) => aS < Date.parse(bE) && Date.parse(bS) < aE;
+  const out: SlotSuggestion[] = [];
+  const designReady = ['approved', 'appointment_confirmed'].includes(d.stage);
+  for (const a of artists) {
+    const first = designReady ? addDays(today, 1) : earliestFeasibleDate(today, a.weekly_off);
+    for (let day = first; day <= until; day = addDays(day, 1)) {
+      if (a.weekly_off.includes(weekdayOf(day))) continue;
+      if (leave.some((l) => l.artist_id === a.id && day >= l.from_day && day <= l.to_day)) continue;
+      for (const startH of [11, 14, 16]) {
+        const endMin = startH * 60 + hours * 60;
+        if (endMin > 21 * 60 + 30) continue;
+        const start = `${String(startH).padStart(2, '0')}:00`;
+        const end = `${String(Math.floor(endMin / 60)).padStart(2, '0')}:${String(endMin % 60).padStart(2, '0')}`;
+        const s = ist(day, start).getTime();
+        const e = ist(day, end).getTime();
+        if (busy.some((b) => b.artist_id === a.id && overlaps(s, e, b.starts_at, b.ends_at))) continue;
+        const station = stations.length ? stations.find((st) => !busy.some((b) => b.station === st && overlaps(s, e, b.starts_at, b.ends_at))) : null;
+        if (stations.length && !station) continue;
+        const reasons: string[] = [];
+        let score = 100;
+        if (a.id === d.artist_id) reasons.push('Assigned artist');
+        else score -= 15;
+        const wait = Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+        score -= wait * 2;
+        reasons.push(designReady ? `In ${wait} days` : `In ${wait} days, after the 6 planning steps`);
+        const g = gap(day);
+        if (g !== null) {
+          if (g > 0) {
+            score += Math.min(20, Math.round((g / Math.max(1, g + Number(d.tattoo_value))) * 20));
+            reasons.push(`Day still ₹${Math.round(g).toLocaleString('en-IN')} short of its M1 target`);
+          } else reasons.push('Day target already met');
+        }
+        out.push({ artistId: a.id, artistName: a.name, date: day, start, end, station: station ?? null, score: Math.max(0, score), reasons });
+        break; // one slot per artist per day keeps choices varied
+      }
+    }
+  }
+  out.sort((x, y) => y.score - x.score || x.date.localeCompare(y.date));
+  return { designId, sessionHours: hours, recommended: out.slice(0, 3), alternatives: out.slice(3, 10) };
+}

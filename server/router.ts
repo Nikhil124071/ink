@@ -5,6 +5,7 @@
 import { archiveDesign, assignDesign, changeStage, createDesign, getDesign, linkChatSpace, listDesigns, recommendForDesign, summary } from './designs';
 import { badRequest, endpoint, json, notFound, type Ctx } from './http';
 import type { Db } from './db';
+import { cancel, complete, confirm, expireHolds, listAppointments, recommendSlots, requestConfirmation, reschedule, reserve } from './appointments';
 import { ROLE_LABEL } from '../src/core/domain';
 import { ACTIONS, can } from '../src/core/permissions';
 
@@ -69,7 +70,31 @@ route('DELETE', '/api/designs/:id', async (ctx, p) => {
 route('GET', '/api/designs/:id/recommendations', async (ctx, p) => json(await recommendForDesign(ctx, p.id)));
 route('POST', '/api/designs/:id/assign', async (ctx, p) => json(await assignDesign(ctx, p.id, await body(ctx))));
 route('PUT', '/api/designs/:id/chat', async (ctx, p) => json(await linkChatSpace(ctx, p.id, String((await body(ctx)).space ?? ''))));
+route('GET', '/api/designs/:id/slots', async (ctx, p, u) => json(await recommendSlots(ctx, p.id, { days: Number(u.searchParams.get('days') ?? 21) })));
+route('GET', '/api/designs/:id/tasks', async (ctx, p) => {
+  await getDesign(ctx, p.id); // permission check
+  return json(await ctx.db.query(`select id, appointment_id as "appointmentId", step, to_char(due,'YYYY-MM-DD') as due, state, mandatory, owner_role as "ownerRole" from design_tasks where design_id = $1 order by due, id`, [p.id]));
+});
+route('GET', '/api/appointments', async (ctx, _p, u) =>
+  json(await listAppointments(ctx, { studio: u.searchParams.get('studio') ?? undefined, from: u.searchParams.get('from') ?? undefined, to: u.searchParams.get('to') ?? undefined, designId: u.searchParams.get('design') ?? undefined, artistId: u.searchParams.get('artist') ?? undefined })),
+);
+route('POST', '/api/appointments', async (ctx) => {
+  const r = await reserve(ctx, await body(ctx));
+  return json(r, r.created ? 201 : 200);
+});
+route('POST', '/api/appointments/:id/request-confirmation', async (ctx, p) => json(await requestConfirmation(ctx, p.id)));
+route('POST', '/api/appointments/:id/confirm', async (ctx, p) => json(await confirm(ctx, p.id, (await body(ctx)).evidence)));
+route('POST', '/api/appointments/:id/cancel', async (ctx, p) => json(await cancel(ctx, p.id, (await body(ctx)).reason)));
+route('POST', '/api/appointments/:id/complete', async (ctx, p) => json(await complete(ctx, p.id)));
+route('POST', '/api/appointments/:id/reschedule', async (ctx, p) => json(await reschedule(ctx, p.id, await body(ctx))));
+route('POST', '/api/appointments/expire', async (ctx) => {
+  if (!['system_admin', 'design_ops_manager'].includes(ctx.user.role)) return json({ error: 'Not allowed.' }, 403);
+  return json(await expireHolds(ctx.db, ctx.now));
+});
 route('GET', '/api/summary', async (ctx) => json(await summary(ctx)));
+
+/** Every registered method + path, e.g. 'GET /api/designs/:id' (used by the deploy-coverage test). */
+export const ROUTES = () => routes.map((r) => `${r.method} ${r.pattern.source}`);
 
 /** Handles any /api/... request. `db` is injected in tests. */
 export function handle(req: Request, opts: { db?: Db } = {}): Promise<Response> {
