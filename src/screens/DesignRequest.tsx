@@ -47,7 +47,7 @@ export default function DesignRequest() {
       <ScrollArea style={{ gap: 18 }}>
         {!done ? (
           <>
-            <PageTitle title="New design request" sub="Nisha Rao · Zoho #CRM-20841 · advance ₹15,000 paid" />
+            <PageTitle title="New design request" sub="Nisha Rao · Zoho #CRM-20841 · advance ₹15,000 paid" sample="SAMPLE · this form is not saved yet" />
 
             <Field label="What does the client want?" htmlFor="idea">
               <textarea

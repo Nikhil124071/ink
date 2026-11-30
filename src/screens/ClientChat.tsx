@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Bubble, ChatComposer, ChatHeader, IncomingMessage, OutgoingBubble, SystemLine } from '../components/chat';
-import { Button, Notice, PhoneScreen, ScrollArea, Tag, type Tone } from '../components/ui';
+import { Button, Notice, PhoneScreen, ScrollArea, Tag, type Tone, SampleBadge } from '../components/ui';
 import { FileIcon, ShivaArt, StarIcon } from '../components/icons';
 
 type Stage = 'ask' | 'changes' | 'approved' | 'done';
@@ -38,6 +38,9 @@ export default function ClientChat() {
       </ChatHeader>
 
       <ScrollArea style={{ padding: 16, gap: 12 }}>
+          <div style={{ alignSelf: 'center' }}>
+            <SampleBadge>SAMPLE CHAT · open a real one from Chats</SampleBadge>
+          </div>
           <SystemLine>
             Space created when the artist was assigned
             <br />

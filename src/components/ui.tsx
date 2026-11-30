@@ -56,13 +56,53 @@ export function ScrollArea({ children, withNav, style }: { children: ReactNode; 
   );
 }
 
-export function PageTitle({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
+export function PageTitle({ title, sub, sample }: { title: ReactNode; sub?: ReactNode; sample?: boolean | string }) {
   return (
     <div>
       <h1 className="page-title">{title}</h1>
       {sub && <div className="page-sub">{sub}</div>}
+      {sample && (
+        <div style={{ marginTop: 10 }}>
+          <SampleBadge>{typeof sample === 'string' ? sample : undefined}</SampleBadge>
+        </div>
+      )}
     </div>
   );
+}
+
+/**
+ * Marks anything built from sample or simulated data. Required wherever such data is
+ * shown, so it is never mistaken for live data (directive §2). Text, not colour alone.
+ */
+export function SampleBadge({ children }: { children?: ReactNode }) {
+  return (
+    <span
+      role="note"
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        fontSize: 12,
+        fontWeight: 700,
+        letterSpacing: 0.3,
+        padding: '4px 10px',
+        borderRadius: 99,
+        border: '1px dashed var(--border-button)',
+        color: 'var(--text-2)',
+      }}
+    >
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 8v5M12 16.5v.5" />
+      </svg>
+      {children ?? 'SAMPLE DATA · not live'}
+    </span>
+  );
+}
+
+/** Today's date as staff in India see it, e.g. "Monday, 30 November". */
+export function todayLabel(now = new Date()) {
+  return now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' });
 }
 
 /* ---------- Building blocks ---------- */

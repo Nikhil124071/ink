@@ -37,7 +37,7 @@ const reasons = [
 function ClientList({ onOpen }: { onOpen: () => void }) {
   return (
     <>
-      <PageTitle title="How clients feel" sub="AI reads every chat message · Bengaluru cluster" />
+      <PageTitle title="How clients feel" sub="AI reads every chat message · Bengaluru cluster" sample />
 
       <Card size="lg" className="stack" style={{ padding: 18, gap: 14 }}>
         <div className="row" style={{ alignItems: 'baseline', gap: 10 }}>

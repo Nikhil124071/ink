@@ -21,8 +21,7 @@ import {
   Stat,
   StatGrid,
   Tag,
-  type Tone,
-} from '../components/ui';
+  type Tone, SampleBadge, todayLabel } from '../components/ui';
 import {
   BellIcon,
   CalendarIcon,
@@ -113,7 +112,7 @@ function TodayTab({ onSendUpdate, sent }: { onSendUpdate: () => void; sent: bool
 
   return (
     <div className="stack" style={{ gap: 18 }}>
-      <PageTitle title="Your work today" sub="Saturday, 28 November · Bengaluru" />
+      <PageTitle title="Your work today" sub={todayLabel()} />
 
       <div className="chip-row" role="group" aria-label="Your status">
         {(Object.keys(statuses) as Status[]).map((k) => (
@@ -139,6 +138,7 @@ function TodayTab({ onSendUpdate, sent }: { onSendUpdate: () => void; sent: bool
         <Notice>AI is telling your clients you are on a tattoo and will reply soon. Your 2-hour timer keeps running.</Notice>
       )}
 
+      <SampleBadge>{needReply === null ? 'SAMPLE DATA · counts and cards below' : 'SAMPLE DATA · except "Need a reply", which is live'}</SampleBadge>
       <StatGrid columns={3}>
         <Stat icon={<ChatIcon size={22} color="var(--red)" />} value={needReply ?? 2} label="Need a reply" color="var(--red)" valueSize={36} />
         <Stat icon={<ClockIcon size={22} color="var(--orange)" />} value="3" label="Due today" color="var(--orange)" valueSize={36} />
@@ -216,7 +216,7 @@ function TodayTab({ onSendUpdate, sent }: { onSendUpdate: () => void; sent: bool
 function DesignsTab() {
   return (
     <div className="stack" style={{ gap: 12 }}>
-      <PageTitle title="My designs" />
+      <PageTitle title="My designs" sample />
       <div className="muted" style={{ fontSize: 16 }}>Most urgent first. Tap to open.</div>
       {designs.map((d) => (
         <Card key={d.name} className="row row--between" style={{ gap: 10 }}>
@@ -294,7 +294,7 @@ function ChatsTab() {
       <PageTitle title="Client chats" />
       <div className="muted" style={{ fontSize: 16 }}>
         {token
-          ? 'Red = waiting over 2 hours, orange = waiting for your reply.'
+          ? 'Red = waiting over 2 working hours, orange = waiting for your reply. Studio hours 10:00–21:30, Sundays off.'
           : 'Red dot = reply needed. AI covers you during tattoos.'}
       </div>
       <ConnectGoogleChat />
@@ -388,7 +388,8 @@ function CalendarTab() {
       <div className="muted" style={{ fontSize: 16 }}>
         {token ? 'Next 7 days from your Google Calendar' : 'Next 7 days · design time is kept free for you'}
       </div>
-      {token ? <LiveCalendar /> : days.map((d) => <DayRow key={d.dow} {...d} />)}
+      {token ? <LiveCalendar /> : <SampleBadge />}
+      {!token && days.map((d) => <DayRow key={d.dow} {...d} />)}
     </div>
   );
 }
@@ -396,7 +397,7 @@ function CalendarTab() {
 function MeTab() {
   return (
     <div className="stack" style={{ gap: 12 }}>
-      <PageTitle title="My performance" />
+      <PageTitle title="My performance" sample />
       <div className="muted" style={{ fontSize: 16 }}>This month · delays caused by clients or leave are not counted</div>
       <StatGrid columns={2}>
         {perf.map((p) => (

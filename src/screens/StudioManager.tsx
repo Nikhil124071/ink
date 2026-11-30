@@ -237,7 +237,7 @@ export default function StudioManager() {
         <RolePill to={paths.leadership}>Studio Manager</RolePill>
       </AppHeader>
       <ScrollArea withNav>
-        <PageTitle title={headings[tab]} sub="Indiranagar studio · Bengaluru" />
+        <PageTitle title={headings[tab]} sub="Indiranagar studio · Bengaluru" sample={tab === 'assign' ? 'SAMPLE request · Assign creates a real Chat space when signed in' : true} />
         <div className="stack" style={{ gap: 12 }}>
           {tab === 'live' && <LiveTab />}
           {tab === 'assign' && <AssignTab />}

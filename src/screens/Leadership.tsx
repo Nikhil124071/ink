@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { paths } from '../routes';
-import { ConfirmButton, Notice, Segmented, Tag, toneColor, type Tone } from '../components/ui';
+import { ConfirmButton, Notice, Segmented, Tag, toneColor, type Tone, SampleBadge, todayLabel } from '../components/ui';
 
 type View = 'ops' | 'revenue' | 'nps';
 const views: { key: View; label: string }[] = [
@@ -239,7 +239,10 @@ export default function Leadership() {
 
         <div>
           <h1 style={{ fontSize: 36, fontWeight: 700, letterSpacing: -0.8 }}>Good evening. 3 things need you today.</h1>
-          <div className="muted" style={{ marginTop: 8, fontSize: 17 }}>Saturday, 28 November · sample data</div>
+          <div className="muted" style={{ marginTop: 8, fontSize: 17 }}>{todayLabel()}</div>
+          <div style={{ marginTop: 10 }}>
+            <SampleBadge>SAMPLE DATA · every number on this page is illustrative</SampleBadge>
+          </div>
         </div>
 
         {view === 'ops' && <OpsView />}

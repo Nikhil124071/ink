@@ -2,8 +2,13 @@ import { useEffect, useState } from 'react';
 import { listMessages, listSpaces, type ChatMessage, type ChatSpace } from './chatApi';
 import { isAuthError, useGoogleChat } from './GoogleChatProvider';
 
-/** Same rule as the design: a client waiting 2 hours without a human reply is urgent. */
-export const URGENT_AFTER_MIN = 120;
+import { assessReply } from '../core/sla';
+
+/**
+ * Urgency uses the shared SLA engine (src/core/sla.ts): 2 WORKING hours without a human
+ * reply = breach (red), 1 working hour = warning (orange). Working hours are
+ * 10:00–21:30 IST, Sundays off, so a message sent at 9 PM is not "late" by morning.
+ */
 const MAX_SPACES = 40;
 const REFRESH_MS = 60_000;
 
@@ -13,6 +18,8 @@ export type InboxItem = {
   /** Last message came from another person, so someone on the team owes a reply. */
   waiting: boolean;
   waitingMin: number;
+  /** Working minutes the sender has waited (counts only studio hours). */
+  waitingWorkingMin: number;
   status: 'urgent' | 'due' | 'ok';
 };
 
@@ -37,7 +44,15 @@ export function useInbox() {
           const fromOther = !!last && last.sender?.type === 'HUMAN' && !!me && last.sender.name !== me;
           const waitingMin = last ? Math.max(0, Math.round((now - new Date(last.createTime).getTime()) / 60000)) : 0;
           const waiting = fromOther;
-          return { space, last, waiting, waitingMin, status: !waiting ? 'ok' : waitingMin >= URGENT_AFTER_MIN ? 'urgent' : 'due' };
+          const sla = waiting && last ? assessReply(last.createTime, undefined, now) : undefined;
+          return {
+            space,
+            last,
+            waiting,
+            waitingMin,
+            waitingWorkingMin: sla?.waitingWorkingMin ?? 0,
+            status: !sla ? 'ok' : sla.status === 'breached' ? 'urgent' : 'due',
+          };
         });
         const rank = { urgent: 0, due: 1, ok: 2 } as const;
         next.sort((a, b) => rank[a.status] - rank[b.status] || (b.last?.createTime ?? '').localeCompare(a.last?.createTime ?? ''));

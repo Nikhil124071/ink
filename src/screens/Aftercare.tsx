@@ -24,7 +24,7 @@ export default function Aftercare() {
         <RolePill to={paths.studio}>Studio Manager</RolePill>
       </AppHeader>
       <ScrollArea>
-        <PageTitle title="Healing check-ins" sub="AI sends these on time. You only act on concerns." />
+        <PageTitle title="Healing check-ins" sub="AI sends these on time. You only act on concerns." sample />
 
         <div className="stack" style={{ background: 'var(--red-bg)', borderRadius: 20, padding: 16, gap: 10 }}>
           <div className="row row--between" style={{ fontSize: 13 }}>
