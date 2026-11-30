@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { paths } from '../routes';
 import { AppHeader, Button, ButtonLink, Card, Chip, Dot, PageTitle, PhoneScreen, RolePill, ScrollArea } from '../components/ui';
 import { CheckIcon, ImageIcon, MicIcon } from '../components/icons';
+import { useApi } from '../api/ApiProvider';
+import LiveDesignRequest from './DesignRequestLive';
 
 const places = ['Wrist', 'Forearm', 'Upper arm', 'Full arm', 'Back', 'Chest'];
 const sizes = ['Small', 'Medium', 'Big', 'Express'];
@@ -14,7 +16,7 @@ const steps = [
   { text: 'Client chat space + invite', when: 'after', color: 'var(--border-button)' },
 ];
 
-function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
+export function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
   const labelStyle = { fontSize: 15, fontWeight: 600, color: 'var(--text-2)' };
   return (
     <div className="stack" style={{ gap: 8 }} role={htmlFor ? undefined : 'group'} aria-label={htmlFor ? undefined : label}>
@@ -28,7 +30,7 @@ function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; 
   );
 }
 
-export default function DesignRequest() {
+function SampleDesignRequest() {
   const [done, setDone] = useState(false);
   const [place, setPlace] = useState('Full arm');
   const [size, setSize] = useState('Big');
@@ -140,4 +142,10 @@ export default function DesignRequest() {
       </ScrollArea>
     </PhoneScreen>
   );
+}
+
+/** Saves to the design registry when a server is available; otherwise the labelled sample. */
+export default function DesignRequest() {
+  const { status } = useApi();
+  return status === 'ready' ? <LiveDesignRequest /> : <SampleDesignRequest />;
 }

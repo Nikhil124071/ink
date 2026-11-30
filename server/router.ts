@@ -1,0 +1,86 @@
+/**
+ * One router for every API path. Vercel files in api/ forward here, and so does the
+ * local dev server, so production and development run the same code.
+ */
+import { archiveDesign, assignDesign, changeStage, createDesign, getDesign, listDesigns, recommendForDesign, summary } from './designs';
+import { badRequest, endpoint, json, notFound, type Ctx } from './http';
+import type { Db } from './db';
+import { ROLE_LABEL } from '../src/core/domain';
+import { ACTIONS, can } from '../src/core/permissions';
+
+type Handler = (ctx: Ctx, params: Record<string, string>, url: URL) => Promise<Response>;
+const routes: { method: string; pattern: RegExp; keys: string[]; handler: Handler }[] = [];
+function route(method: string, path: string, handler: Handler) {
+  const keys: string[] = [];
+  const pattern = new RegExp('^' + path.replace(/:(\w+)/g, (_, k) => (keys.push(k), '([^/]+)')) + '/?$');
+  routes.push({ method, pattern, keys, handler });
+}
+
+const body = async (ctx: Ctx) => {
+  try {
+    return await ctx.req.json();
+  } catch {
+    throw badRequest('Send a JSON body.');
+  }
+};
+const flag = (u: URL, k: string) => u.searchParams.get(k) === '1' || u.searchParams.get(k) === 'true';
+
+route('GET', '/api/me', async (ctx) =>
+  json({
+    id: ctx.user.id,
+    email: ctx.user.email,
+    name: ctx.user.name,
+    role: ctx.user.role,
+    roleLabel: ROLE_LABEL[ctx.user.role],
+    studios: ctx.user.studioCodes,
+    clusters: ctx.user.clusterIds,
+    can: Object.fromEntries(ACTIONS.map((a) => [a, can(ctx.user, a)])),
+  }),
+);
+route('GET', '/api/studios', async (ctx) => {
+  const rows = await ctx.db.query<{ code: string; name: string; cluster_id: string }>(`select code, name, cluster_id from studios where active order by name`);
+  return json(rows.filter((s) => can(ctx.user, 'view', { studioCode: s.code, clusterId: s.cluster_id })).map((s) => ({ code: s.code, name: s.name })));
+});
+route('GET', '/api/designs', async (ctx, _p, u) =>
+  json(
+    await listDesigns(ctx, {
+      mine: flag(u, 'mine'),
+      unassigned: flag(u, 'unassigned'),
+      includeArchived: flag(u, 'archived'),
+      stage: u.searchParams.get('stage') ?? undefined,
+      studio: u.searchParams.get('studio') ?? undefined,
+      limit: Number(u.searchParams.get('limit') ?? 100),
+    }),
+  ),
+);
+route('POST', '/api/designs', async (ctx) => {
+  const r = await createDesign(ctx, await body(ctx));
+  return json(r, r.created ? 201 : 200);
+});
+route('GET', '/api/designs/:id', async (ctx, p) => json(await getDesign(ctx, p.id)));
+route('PATCH', '/api/designs/:id', async (ctx, p) => {
+  const b = await body(ctx);
+  return json(await changeStage(ctx, p.id, String(b.stage ?? ''), b.reason));
+});
+route('DELETE', '/api/designs/:id', async (ctx, p) => {
+  const b = await body(ctx);
+  return json(await archiveDesign(ctx, p.id, String(b.reason ?? '')));
+});
+route('GET', '/api/designs/:id/recommendations', async (ctx, p) => json(await recommendForDesign(ctx, p.id)));
+route('POST', '/api/designs/:id/assign', async (ctx, p) => json(await assignDesign(ctx, p.id, await body(ctx))));
+route('GET', '/api/summary', async (ctx) => json(await summary(ctx)));
+
+/** Handles any /api/... request. `db` is injected in tests. */
+export function handle(req: Request, opts: { db?: Db } = {}): Promise<Response> {
+  const url = new URL(req.url);
+  const match = routes.find((r) => r.method === req.method && r.pattern.test(url.pathname));
+  if (!match) {
+    const known = routes.some((r) => r.pattern.test(url.pathname));
+    return Promise.resolve(json({ error: known ? 'Method not allowed.' : 'Not found.' }, known ? 405 : 404));
+  }
+  const m = url.pathname.match(match.pattern)!;
+  const params = Object.fromEntries(match.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
+  return endpoint((ctx) => match.handler(ctx, params, url), opts)(req);
+}
+
+export { notFound };

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useApi } from '../api/ApiProvider';
+import { LiveAssign } from './StudioAssignLive';
 import { ConnectGoogleChat } from '../components/ConnectGoogleChat';
 import { createSpace, type ChatSpace } from '../google/chatApi';
 import { isAuthError, useGoogleChat } from '../google/GoogleChatProvider';
@@ -230,6 +232,7 @@ function AlertsTab() {
 }
 
 export default function StudioManager() {
+  const api = useApi();
   const [tab, setTab] = useState<TabKey>('live');
   return (
     <PhoneScreen>
@@ -237,10 +240,10 @@ export default function StudioManager() {
         <RolePill to={paths.leadership}>Studio Manager</RolePill>
       </AppHeader>
       <ScrollArea withNav>
-        <PageTitle title={headings[tab]} sub="Indiranagar studio · Bengaluru" sample={tab === 'assign' ? 'SAMPLE request · Assign creates a real Chat space when signed in' : true} />
+        <PageTitle title={headings[tab]} sub={api.status === 'ready' && api.me ? `${api.me.name} · ${api.me.studios.includes('*') ? 'All studios' : api.me.studios.join(', ')}` : 'Indiranagar studio · Bengaluru'} sample={tab === 'assign' ? (api.status === 'ready' && api.me?.can.assign ? false : 'SAMPLE request · Assign creates a real Chat space when signed in') : true} />
         <div className="stack" style={{ gap: 12 }}>
           {tab === 'live' && <LiveTab />}
-          {tab === 'assign' && <AssignTab />}
+          {tab === 'assign' && (api.status === 'ready' && api.me?.can.assign ? <LiveAssign /> : <AssignTab />)}
           {tab === 'alerts' && <AlertsTab />}
         </div>
       </ScrollArea>

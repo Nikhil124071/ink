@@ -90,7 +90,8 @@ export function generateFixtures(opts: { studios?: number; artistsPerStudio?: nu
       multiSession: value > 80000,
       tattooValue: value,
       advanceReceived: Math.round(value * (0.1 + r() * 0.3) / 500) * 500,
-      designDeadline: new Date(created + 3 * 86_400_000).toISOString(),
+      // 3–17 days after the request: a realistic mix of overdue, due today and upcoming.
+      designDeadline: new Date(created + (3 + Math.floor(r() * 15)) * 86_400_000).toISOString(),
       stage,
       stageSince: new Date(lastClient).toISOString(),
       lastClientMessageAt: new Date(lastClient).toISOString(),

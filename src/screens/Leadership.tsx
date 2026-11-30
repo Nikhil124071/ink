@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useApi, useApiData } from '../api/ApiProvider';
+import { inr, type Summary } from '../api/types';
 import { Link } from 'react-router-dom';
 import { paths } from '../routes';
 import { ConfirmButton, Notice, Segmented, Tag, toneColor, type Tone, SampleBadge, todayLabel } from '../components/ui';
@@ -75,11 +77,44 @@ function AutoGrid({ min, children }: { min: number; children: React.ReactNode })
   return <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(${min}px, 40%), 1fr))`, gap: 12 }}>{children}</div>;
 }
 
+function liveKpis(sm: Summary): typeof kpis {
+  return [
+    { value: String(sm.activeDesigns), label: 'Active designs' },
+    ...(sm.pendingRevenue !== undefined ? [{ value: inr(sm.pendingRevenue), label: 'Pending revenue' }] : []),
+    { value: String(sm.overdue), label: 'Overdue', tone: 'red' as const },
+    { value: String(sm.unassigned), label: 'Waiting for an artist', tone: 'orange' as const },
+    { value: String(sm.replyBreached), label: 'Replies late (2 working h)', tone: 'red' as const },
+    { value: String(sm.highValueAtRisk), label: 'High-value at risk', tone: 'orange' as const },
+  ];
+}
+
+function livePipeline(sm: Summary): typeof pipeline {
+  const n = (...ks: string[]) => ks.reduce((a, k) => a + (sm.byStage[k] ?? 0), 0);
+  const rows = [
+    { label: 'Waiting for artist', n: n('request_raised'), tone: 'red' as const },
+    { label: 'Being designed', n: n('artist_assigned', 'briefing', 'in_progress'), tone: 'blue' as const },
+    { label: 'Waiting for client', n: n('first_draft_shared', 'client_feedback'), tone: 'orange' as const },
+    { label: 'Changes asked', n: n('revision'), tone: 'orange' as const },
+    { label: 'Approved', n: n('approved', 'appointment_confirmed'), tone: 'green' as const },
+  ];
+  const max = Math.max(1, ...rows.map((r) => r.n));
+  return rows.map((r) => ({ ...r, pct: Math.round((r.n / max) * 100) }));
+}
+
 function OpsView() {
+  const live = useApiData<Summary>('summary');
+  const sm = live.data;
+  const kpiRows = sm ? liveKpis(sm) : kpis;
+  const pipeRows = sm ? livePipeline(sm) : pipeline;
   return (
     <div className="stack" style={{ gap: 24 }}>
+      {sm && (
+        <SampleBadge>
+          {`Numbers and pipeline from the design registry${sm.dataSource.some((d) => d !== 'live') ? ' · SIMULATED records' : ''} · "Needs attention" list is still sample`}
+        </SampleBadge>
+      )}
       <AutoGrid min={180}>
-        {kpis.map((k) => (
+        {kpiRows.map((k) => (
           <KpiCard key={k.label} value={k.value} label={k.label} color={k.tone && toneColor[k.tone]} />
         ))}
       </AutoGrid>
@@ -104,7 +139,7 @@ function OpsView() {
         </section>
         <section className="panel panel--side" style={{ gap: 12 }}>
           <h2 className="section-title">Design pipeline</h2>
-          {pipeline.map((p) => (
+          {pipeRows.map((p) => (
             <div key={p.label}>
               <div className="row row--between" style={{ fontSize: 15 }}>
                 <span style={{ color: 'var(--text-2)' }}>{p.label}</span>
@@ -222,6 +257,7 @@ function NpsView() {
 }
 
 export default function Leadership() {
+  const api = useApi();
   const [view, setView] = useState<View>('ops');
   return (
     <div className="desk">
@@ -241,7 +277,9 @@ export default function Leadership() {
           <h1 style={{ fontSize: 36, fontWeight: 700, letterSpacing: -0.8 }}>Good evening. 3 things need you today.</h1>
           <div className="muted" style={{ marginTop: 8, fontSize: 17 }}>{todayLabel()}</div>
           <div style={{ marginTop: 10 }}>
-            <SampleBadge>SAMPLE DATA · every number on this page is illustrative</SampleBadge>
+            <SampleBadge>
+              {api.status === 'ready' ? 'Revenue and Quality & NPS views are SAMPLE DATA until Zoho is connected' : 'SAMPLE DATA · every number on this page is illustrative'}
+            </SampleBadge>
           </div>
         </div>
 

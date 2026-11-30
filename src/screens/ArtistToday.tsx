@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { useApi } from '../api/ApiProvider';
+import { LiveDesignsTab, liveCounts, useMyDesigns } from './ArtistDesignsLive';
 import { ConnectGoogleChat } from '../components/ConnectGoogleChat';
 import { DraftSheet } from '../components/DraftSheet';
 import { listUpcomingEvents, type CalEvent } from '../google/calendarApi';
@@ -107,6 +109,7 @@ function Thumb({ light, children }: { light?: boolean; children: React.ReactNode
 
 function TodayTab({ onSendUpdate, sent }: { onSendUpdate: () => void; sent: boolean }) {
   const { needReply } = useInbox();
+  const counts = liveCounts(useMyDesigns().data);
   const [status, setStatus] = useState<Status>('Available');
   const [meeraShared, setMeeraShared] = useState(false);
 
@@ -138,11 +141,17 @@ function TodayTab({ onSendUpdate, sent }: { onSendUpdate: () => void; sent: bool
         <Notice>AI is telling your clients you are on a tattoo and will reply soon. Your 2-hour timer keeps running.</Notice>
       )}
 
-      <SampleBadge>{needReply === null ? 'SAMPLE DATA · counts and cards below' : 'SAMPLE DATA · except "Need a reply", which is live'}</SampleBadge>
+      <SampleBadge>
+        {counts
+          ? `${needReply === null ? '"Need a reply" is sample · ' : ''}Design counts from the registry${counts.simulated ? ' (simulated records)' : ''} · cards below are sample`
+          : needReply === null
+            ? 'SAMPLE DATA · counts and cards below'
+            : 'SAMPLE DATA · except "Need a reply", which is live'}
+      </SampleBadge>
       <StatGrid columns={3}>
         <Stat icon={<ChatIcon size={22} color="var(--red)" />} value={needReply ?? 2} label="Need a reply" color="var(--red)" valueSize={36} />
-        <Stat icon={<ClockIcon size={22} color="var(--orange)" />} value="3" label="Due today" color="var(--orange)" valueSize={36} />
-        <Stat icon={<PaletteIcon size={22} />} value="8" label="My designs" valueSize={36} />
+        <Stat icon={<ClockIcon size={22} color="var(--orange)" />} value={counts?.dueToday ?? 3} label="Due today" color="var(--orange)" valueSize={36} />
+        <Stat icon={<PaletteIcon size={22} />} value={counts?.total ?? 8} label="My designs" valueSize={36} />
       </StatGrid>
 
       <h2 className="section-title" style={{ marginTop: 6 }}>
@@ -410,6 +419,7 @@ function MeTab() {
 }
 
 export default function ArtistToday() {
+  const api = useApi();
   const [tab, setTab] = useState<TabKey>('today');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sent, setSent] = useState(false);
@@ -430,7 +440,7 @@ export default function ArtistToday() {
 
       <ScrollArea withNav>
         {tab === 'today' && <TodayTab sent={sent} onSendUpdate={() => setSheetOpen(true)} />}
-        {tab === 'designs' && <DesignsTab />}
+        {tab === 'designs' && (api.status === 'ready' ? <LiveDesignsTab /> : <DesignsTab />)}
         {tab === 'chats' && <ChatsTab />}
         {tab === 'calendar' && <CalendarTab />}
         {tab === 'me' && <MeTab />}

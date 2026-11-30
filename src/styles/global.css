@@ -578,3 +578,18 @@ h2 {
   border-top: 1px solid var(--divider);
   flex-wrap: wrap;
 }
+
+/* Local development only: test-persona switcher. Fixed in the margin on wide screens;
+   a normal block above the app on phones, so it never covers a button. */
+.dev-persona {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 50;
+}
+@media (max-width: 600px) {
+  .dev-persona {
+    position: static;
+    margin: 8px;
+  }
+}
