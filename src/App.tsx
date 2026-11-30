@@ -7,6 +7,7 @@ import Leadership from './screens/Leadership';
 import DesignRequest from './screens/DesignRequest';
 import ClientIntel from './screens/ClientIntel';
 import Aftercare from './screens/Aftercare';
+import LiveChat from './screens/LiveChat';
 
 const screens = [
   { to: paths.artist, title: 'Artist — My work today', role: 'Artist' },
@@ -49,6 +50,7 @@ export default function App() {
       <Route path={paths.home} element={<ScreenIndex />} />
       <Route path={paths.artist} element={<ArtistToday />} />
       <Route path={paths.chat} element={<ClientChat />} />
+      <Route path="/chat/:spaceId" element={<LiveChat />} />
       <Route path={paths.studio} element={<StudioManager />} />
       <Route path={paths.leadership} element={<Leadership />} />
       <Route path={paths.ces} element={<DesignRequest />} />

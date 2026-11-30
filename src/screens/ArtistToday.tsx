@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ConnectGoogleChat } from '../components/ConnectGoogleChat';
+import { listSpaces, type ChatSpace } from '../google/chatApi';
+import { isAuthError, useGoogleChat } from '../google/GoogleChatProvider';
 import { Link } from 'react-router-dom';
 import { paths } from '../routes';
 import {
@@ -224,11 +227,9 @@ function DesignsTab() {
   );
 }
 
-function ChatsTab() {
+function SampleChats() {
   return (
-    <div className="stack" style={{ gap: 12 }}>
-      <PageTitle title="Client chats" />
-      <div className="muted" style={{ fontSize: 16 }}>Red dot = reply needed. AI covers you during tattoos.</div>
+    <>
       {chats.map((c) => (
         <Link key={c.name} to={paths.chat} className="card row">
           <Dot color={c.dot} />
@@ -239,6 +240,63 @@ function ChatsTab() {
           <span style={{ fontSize: 13, color: c.when, whiteSpace: 'nowrap' }}>{c.time}</span>
         </Link>
       ))}
+    </>
+  );
+}
+
+function relativeTime(iso?: string) {
+  if (!iso) return '';
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return 'now';
+  if (mins < 60) return `${mins}m`;
+  if (mins < 24 * 60) return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+  return new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
+function LiveChats() {
+  const { token, disconnect } = useGoogleChat();
+  const [spaces, setSpaces] = useState<ChatSpace[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    listSpaces(token).then(setSpaces, (e) => (isAuthError(e) ? disconnect() : setError((e as Error).message)));
+  }, [token, disconnect]);
+
+  if (error) return <div style={{ color: 'var(--red-text)', fontSize: 15 }}>{error}</div>;
+  if (!spaces) return <div className="muted">Loading your Google Chat spaces…</div>;
+  if (!spaces.length) return <div className="muted">No Google Chat spaces yet.</div>;
+  return (
+    <>
+      {spaces.map((sp) => (
+        <Link key={sp.name} to={paths.liveChat(sp.name)} className="card row">
+          <Dot color="transparent" />
+          <div className="grow">
+            <div className="ellipsis" style={{ fontSize: 17, fontWeight: 600 }}>{sp.displayName || 'Group chat'}</div>
+            <div className="muted ellipsis" style={{ fontSize: 15, marginTop: 3 }}>
+              {sp.membershipCount?.joinedDirectHumanUserCount ?? '—'} members{sp.externalUserAllowed ? ' · includes clients' : ''}
+            </div>
+          </div>
+          <span style={{ fontSize: 13, color: 'var(--text-4)', whiteSpace: 'nowrap' }}>{relativeTime(sp.lastActiveTime)}</span>
+        </Link>
+      ))}
+    </>
+  );
+}
+
+function ChatsTab() {
+  const { token, disconnect } = useGoogleChat();
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <PageTitle title="Client chats" />
+      <div className="muted" style={{ fontSize: 16 }}>
+        {token ? 'Your Google Chat spaces, most recent first.' : 'Red dot = reply needed. AI covers you during tattoos.'}
+      </div>
+      <ConnectGoogleChat />
+      {token ? <LiveChats /> : <SampleChats />}
+      {token && (
+        <Button variant="ghost" onClick={disconnect}>Disconnect Google Chat</Button>
+      )}
     </div>
   );
 }

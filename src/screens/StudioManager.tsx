@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { ConnectGoogleChat } from '../components/ConnectGoogleChat';
+import { createSpace, type ChatSpace } from '../google/chatApi';
+import { isAuthError, useGoogleChat } from '../google/GoogleChatProvider';
 import { paths } from '../routes';
 import {
   AppHeader,
@@ -114,9 +117,30 @@ function LiveTab() {
 }
 
 function AssignTab() {
+  const { token, disconnect } = useGoogleChat();
   const [rec, setRec] = useState(0);
   const [assigned, setAssigned] = useState(false);
+  const [clientEmail, setClientEmail] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [space, setSpace] = useState<ChatSpace | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const name = recs[rec].name;
+
+  const assign = async () => {
+    setError(null);
+    if (!token) return setAssigned(true);
+    setCreating(true);
+    try {
+      const emails = clientEmail.trim() ? [clientEmail.trim()] : [];
+      setSpace(await createSpace(token, 'Nisha — Koi sleeve', emails));
+      setAssigned(true);
+    } catch (e) {
+      if (isAuthError(e)) disconnect();
+      setError((e as Error).message);
+    } finally {
+      setCreating(false);
+    }
+  };
 
   return (
     <>
@@ -138,6 +162,7 @@ function AssignTab() {
           onClick={() => {
             setRec(i);
             setAssigned(false);
+            setSpace(null);
           }}
           style={{ background: rec === i ? '#222' : 'transparent' }}
         >
@@ -148,12 +173,39 @@ function AssignTab() {
           <div className="muted" style={{ fontSize: 14, marginTop: 6 }}>{r.sub}</div>
         </button>
       ))}
-      <Button onClick={() => setAssigned(true)}>{assigned ? `Assigned to ${name}` : `Assign to ${name}`}</Button>
-      {assigned && (
+      {token && !assigned && (
+        <div className="stack" style={{ gap: 8 }}>
+          <label htmlFor="client-email" style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-2)' }}>
+            Client’s email for the Google Chat space
+          </label>
+          <input
+            id="client-email"
+            type="email"
+            placeholder="client@example.com (optional)"
+            value={clientEmail}
+            onChange={(e) => setClientEmail(e.target.value)}
+            style={{ height: 48, borderRadius: 14, border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--text)', padding: '0 14px', fontSize: 16 }}
+          />
+        </div>
+      )}
+      <Button onClick={assign} disabled={creating || assigned}>
+        {creating ? 'Creating Google Chat space…' : assigned ? `Assigned to ${name}` : `Assign to ${name}`}
+      </Button>
+      {error && <div style={{ color: 'var(--red-text)', fontSize: 15, lineHeight: 1.45 }}>Google Chat: {error}</div>}
+      {assigned && !space && (
         <div className="success-box" style={{ fontSize: 15, lineHeight: 1.5, padding: 14 }}>
           Google Chat space created. Invite sent to Nisha’s email. Welcome message goes out when she joins. Design SLA: 72 hrs.
         </div>
       )}
+      {space && (
+        <>
+          <div className="success-box" style={{ fontSize: 15, lineHeight: 1.5, padding: 14 }}>
+            Google Chat space “{space.displayName}” created{clientEmail.trim() ? ` and ${clientEmail.trim()} invited` : ''}. Design SLA: 72 hrs.
+          </div>
+          <ButtonLink to={paths.liveChat(space.name)} variant="outline" size="md">Open the space</ButtonLink>
+        </>
+      )}
+      {!token && <ConnectGoogleChat compact />}
     </>
   );
 }

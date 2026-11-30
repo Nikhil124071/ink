@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
-import { paths } from '../routes';
-import { AiBadge, Button, Notice, PhoneScreen, ScrollArea, Tag, type Tone } from '../components/ui';
-import { BackIcon, FileIcon, MicIcon, ShivaArt, StarIcon } from '../components/icons';
+import { Bubble, ChatComposer, ChatHeader, IncomingMessage, OutgoingBubble, SystemLine } from '../components/chat';
+import { Button, Notice, PhoneScreen, ScrollArea, Tag, type Tone } from '../components/ui';
+import { FileIcon, ShivaArt, StarIcon } from '../components/icons';
 
 type Stage = 'ask' | 'changes' | 'approved' | 'done';
 
@@ -12,48 +11,6 @@ const moods: Record<Stage, [string, Tone]> = {
   approved: ['Happy', 'green'],
   done: ['Happy', 'green'],
 };
-
-function IncomingMessage({ author, ai, children }: { author: ReactNode; ai?: boolean; children: ReactNode }) {
-  return (
-    <div className="stack" style={{ gap: 4, maxWidth: '88%' }}>
-      <div className="muted row" style={{ fontSize: 13, gap: 6 }}>
-        {ai && <AiBadge />}
-        {author}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function Bubble({ children }: { children: ReactNode }) {
-  return (
-    <div style={{ background: 'var(--surface-2)', borderRadius: '4px 18px 18px 18px', padding: '12px 14px', fontSize: 16, lineHeight: 1.45 }}>
-      {children}
-    </div>
-  );
-}
-
-function OutgoingBubble({ children }: { children: ReactNode }) {
-  return (
-    <div
-      style={{
-        alignSelf: 'flex-end',
-        maxWidth: '82%',
-        background: 'var(--chat-blue)',
-        borderRadius: '18px 4px 18px 18px',
-        padding: '12px 14px',
-        fontSize: 16,
-        lineHeight: 1.45,
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-function SystemLine({ color = 'var(--text-4)', children }: { color?: string; children: ReactNode }) {
-  return <div style={{ alignSelf: 'center', fontSize: 13, color, textAlign: 'center', lineHeight: 1.5 }}>{children}</div>;
-}
 
 function DecisionBox({ children }: { children: ReactNode }) {
   return (
@@ -74,18 +31,11 @@ export default function ClientChat() {
 
   return (
     <PhoneScreen>
-      <header className="row" style={{ gap: 10, padding: '18px 16px 14px', borderBottom: '1px solid var(--divider)' }}>
-        <Link to={paths.artist} aria-label="Back" className="icon-btn">
-          <BackIcon size={22} />
-        </Link>
-        <div className="grow">
-          <div style={{ fontSize: 18, fontWeight: 700 }}>Aarav · Shiva tattoo</div>
-          <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>Google Chat space · 6 members</div>
-        </div>
-        <span aria-live="polite" style={{ fontSize: 12 }}>
+      <ChatHeader title="Aarav · Shiva tattoo" sub="Google Chat space · 6 members">
+        <span aria-live="polite">
           <Tag tone={moodTone}>{mood}</Tag>
         </span>
-      </header>
+      </ChatHeader>
 
       <ScrollArea style={{ padding: 16, gap: 12 }}>
           <SystemLine>
@@ -209,31 +159,7 @@ export default function ClientChat() {
           )}
       </ScrollArea>
 
-      <form
-        className="row"
-        style={{ padding: '10px 14px 26px', borderTop: '1px solid var(--divider)', gap: 10 }}
-        onSubmit={(e) => e.preventDefault()}
-      >
-        <label htmlFor="msg" className="visually-hidden">Message</label>
-        <input
-          id="msg"
-          placeholder="Message"
-          style={{
-            flex: 1,
-            minWidth: 0,
-            height: 48,
-            borderRadius: 99,
-            border: '1px solid var(--border-strong)',
-            background: 'var(--surface)',
-            color: 'var(--text)',
-            padding: '0 18px',
-            fontSize: 16,
-          }}
-        />
-        <button type="button" aria-label="Speak" className="icon-btn" style={{ width: 48, height: 48, borderRadius: '50%', background: 'var(--chat-blue)' }}>
-          <MicIcon size={22} />
-        </button>
-      </form>
+      <ChatComposer />
     </PhoneScreen>
   );
 }
