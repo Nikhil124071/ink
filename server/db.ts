@@ -40,7 +40,19 @@ export async function migrate(db: Db, opts: { stubSupabaseAuth?: boolean } = {})
 
 export async function connectPostgres(url: string): Promise<Db> {
   const { default: postgres } = await import('postgres');
-  const sql = postgres(url, { max: 5, idle_timeout: 20, prepare: false, ssl: url.includes('localhost') ? false : 'require' });
+  // JSON/JSONB parameters: our code passes JSON text (JSON.stringify); send it as-is. The
+  // driver's default would JSON-encode it again and store a quoted string instead of an object.
+  const jsonText = (x: unknown) => (typeof x === 'string' ? x : JSON.stringify(x));
+  const sql = postgres(url, {
+    max: 5,
+    idle_timeout: 20,
+    prepare: false,
+    ssl: url.includes('localhost') ? false : 'require',
+    types: {
+      json: { to: 114, from: [114], serialize: jsonText, parse: (x: string) => JSON.parse(x) },
+      jsonb: { to: 3802, from: [3802], serialize: jsonText, parse: (x: string) => JSON.parse(x) },
+    },
+  });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   type Conn = { unsafe: (q: string, p?: any[]) => Promise<any>; begin?: (fn: (t: any) => Promise<any>) => Promise<any> };
   const wrap = (s: Conn): Db => ({
@@ -93,8 +105,12 @@ export function getDb(): Promise<Db> {
     if (isProduction()) throw Object.assign(new Error('Database is not configured (DATABASE_URL).'), { status: 503 });
     const db = await connectPglite();
     await migrate(db, { stubSupabaseAuth: true });
-    const { seedSimulated } = await import('./seed');
+    const { seedSimulated, seedCrmSimulator } = await import('./seed');
     await seedSimulated(db);
+    await seedCrmSimulator(db);
+    const { SimulatorAdapter } = await import('./zoho/adapter');
+    const { syncCrm } = await import('./zoho/sync');
+    await syncCrm(db, new SimulatorAdapter(db));
     return db;
   })();
   shared.catch(() => (shared = null));

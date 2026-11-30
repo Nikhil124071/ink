@@ -6,6 +6,9 @@ import { archiveDesign, assignDesign, changeStage, createDesign, getDesign, link
 import { badRequest, endpoint, errorResponse, HttpError, json, notFound, type Ctx } from './http';
 import { clientDecision, clientFeedback, clientFile, clientView, fileForStaff, listAftercare, listVersions, qualityReview, QUALITY_CHECKS, shareVersion, updateAftercare, uploadVersion } from './journey';
 import { getDb } from './db';
+import { createRecoveryAction, importTargets, recoveryList, revenueHistory, revenueSummary, targetPlan, updateRecoveryAction } from './revenue';
+import { crmAdapter } from './zoho/adapter';
+import { reconcile, syncCrm } from './zoho/sync';
 import type { Db } from './db';
 import { cancel, complete, confirm, expireHolds, listAppointments, recommendSlots, requestConfirmation, reschedule, reserve } from './appointments';
 import { ROLE_LABEL } from '../src/core/domain';
@@ -104,6 +107,22 @@ route('GET', '/api/files/:id', async (ctx, p) => fileForStaff(ctx, p.id));
 route('GET', '/api/quality-checks', async () => json(QUALITY_CHECKS));
 route('GET', '/api/aftercare', async (ctx, _p, u) => json(await listAftercare(ctx, { status: u.searchParams.get('status') ?? undefined })));
 route('PATCH', '/api/aftercare/:id', async (ctx, p) => json(await updateAftercare(ctx, Number(p.id), await body(ctx))));
+route('GET', '/api/revenue/summary', async (ctx, _p, u) => json(await revenueSummary(ctx, { studio: u.searchParams.get('studio') ?? undefined })));
+route('GET', '/api/revenue/recovery', async (ctx, _p, u) => json(await recoveryList(ctx, { studio: u.searchParams.get('studio') ?? undefined, limit: Number(u.searchParams.get('limit') ?? 50) })));
+route('POST', '/api/revenue/recovery', async (ctx) => json(await createRecoveryAction(ctx, String((await body(ctx)).designId ?? '')), 201));
+route('PATCH', '/api/revenue/recovery/:id', async (ctx, p) => json(await updateRecoveryAction(ctx, Number(p.id), await body(ctx))));
+route('GET', '/api/revenue/history', async (ctx) => json(await revenueHistory(ctx)));
+route('GET', '/api/targets', async (ctx, _p, u) => json(await targetPlan(ctx, { studio: u.searchParams.get('studio') ?? undefined, month: u.searchParams.get('month') ?? undefined })));
+route('POST', '/api/targets/import', async (ctx) => json(await importTargets(ctx, await body(ctx))));
+const CRM_OPERATORS = ['system_admin', 'design_ops_manager', 'director'];
+route('POST', '/api/crm/sync', async (ctx) => {
+  if (!CRM_OPERATORS.includes(ctx.user.role)) return json({ error: 'Not allowed.' }, 403);
+  return json({ mode: process.env.ZOHO_MODE === 'live' ? 'live' : 'simulator', result: await syncCrm(ctx.db, crmAdapter(ctx.db)) });
+});
+route('POST', '/api/crm/reconcile', async (ctx) => {
+  if (!CRM_OPERATORS.includes(ctx.user.role)) return json({ error: 'Not allowed.' }, 403);
+  return json(await reconcile(ctx.db));
+});
 route('GET', '/api/summary', async (ctx) => json(await summary(ctx)));
 
 /** Every registered method + path, e.g. 'GET /api/designs/:id' (used by the deploy-coverage test). */

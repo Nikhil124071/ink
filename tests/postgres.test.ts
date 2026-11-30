@@ -61,6 +61,12 @@ run('real PostgreSQL', () => {
     expect(rs.map((r) => r.status).sort()).toEqual([201, 409, 409, 409, 409]);
   });
 
+  it('JSON columns store objects, not double-encoded strings (audit, quality, CRM)', async () => {
+    await call('sm', 'POST', '/api/designs', design());
+    const r = await db.query<{ t: string }>(`select distinct jsonb_typeof(detail) as t from audit_log where detail is not null`);
+    expect(r.map((x) => x.t)).toEqual(['object']);
+  });
+
   it('row-level security: a non-superuser database role sees only its studio', async () => {
     await db.query(`do $$ begin if not exists (select 1 from pg_roles where rolname = 'app_reader') then create role app_reader nologin; end if; end $$`);
     await db.query(`grant usage on schema public, auth to app_reader; grant select on all tables in schema public to app_reader; grant execute on all functions in schema auth, public to app_reader`);
