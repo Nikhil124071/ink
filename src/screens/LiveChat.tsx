@@ -68,7 +68,11 @@ export default function LiveChat() {
   }, [token, spaceName, refresh, handle]);
 
   const count = messages?.length ?? 0;
-  useEffect(() => bottom.current?.scrollIntoView({ block: 'end' }), [count]);
+  useEffect(() => {
+    // Block body on purpose: newer browsers return a Promise from scrollIntoView,
+    // and React would try to call it as an effect cleanup.
+    bottom.current?.scrollIntoView({ block: 'end' });
+  }, [count]);
 
   const members = space?.membershipCount?.joinedDirectHumanUserCount;
   return (
