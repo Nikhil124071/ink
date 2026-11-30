@@ -3,7 +3,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { assist, costUsd, geminiProvider } from '../server/ai/gateway';
 import { rulesAssist } from '../server/ai/rules';
 import type { Provider, Turn } from '../server/ai/types';
-import { connectPglite, migrate, type Db } from '../server/db';
+import type { Db } from '../server/db';
+import { freshDb } from './helpers/db';
 
 const NOW = Date.parse('2026-11-30T09:00:00Z');
 const t = (who: Turn['who'], minsAgo: number, text: string): Turn => ({ who, at: new Date(NOW - minsAgo * 60_000).toISOString(), text });
@@ -67,8 +68,7 @@ describe('gateway', () => {
 describe('budget and usage', () => {
   let db: Db;
   beforeAll(async () => {
-    db = await connectPglite();
-    await migrate(db, { stubSupabaseAuth: true });
+    db = await freshDb();
   }, 60_000);
   it('logs usage with cost', async () => {
     await assist(HAPPY, { db, realClientData: false, purpose: 'test', providers: [ok('gemini')], now: NOW, env: env() });

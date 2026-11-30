@@ -1,6 +1,7 @@
 /** Registered-space Chat monitoring, against a mocked Chat API and a real (PGlite) database. */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { connectPglite, migrate, type Db } from '../server/db';
+import type { Db } from '../server/db';
+import { freshDb } from './helpers/db';
 import { seedSimulated } from '../server/seed';
 import { runChatSync, syncSpace, type ChatMsg, type FetchPage } from '../server/chat/sync';
 
@@ -15,8 +16,7 @@ const msg = (space: string, n: number, minsAgo: number, who: 'client' | 'staff' 
 
 let db: Db;
 beforeAll(async () => {
-  db = await connectPglite();
-  await migrate(db, { stubSupabaseAuth: true });
+  db = await freshDb();
   await seedSimulated(db, { designs: 150 });
 }, 120_000);
 

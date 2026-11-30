@@ -175,7 +175,24 @@ export async function createDesign(ctx: Ctx, input: unknown) {
   const existing = await ctx.db.query<{ id: string }>(`select id from designs where request_key = $1`, [d.requestKey]);
   if (existing[0]) return { created: false, design: await getDesign(ctx, existing[0].id) };
 
-  const id = await ctx.db.tx(async (t) => {
+  let id: string;
+  try {
+    id = await insertDesign(ctx, d, studio);
+  } catch (e) {
+    // Same request submitted twice at the same moment: the database lets one through;
+    // the other gets that same design back instead of an error.
+    if ((e as { code?: string }).code === '23505' && String((e as Error).message).includes('request_key')) {
+      const again = await ctx.db.query<{ id: string }>(`select id from designs where request_key = $1`, [d.requestKey]);
+      if (again[0]) return { created: false, design: await getDesign(ctx, again[0].id) };
+    }
+    throw e;
+  }
+  await audit(ctx, 'design.create', id, 'ok', { studio: studio.code });
+  return { created: true, design: await getDesign(ctx, id) };
+}
+
+async function insertDesign(ctx: Ctx, d: z.infer<typeof CreateDesign>, studio: { code: string }) {
+  return ctx.db.tx(async (t) => {
     const n = (await t.query<{ n: string }>(`select nextval('design_number')::text n`))[0].n;
     const designId = `DS-${n}`;
     const clientId = `CL-${randomUUID().slice(0, 8)}`;
@@ -192,8 +209,6 @@ export async function createDesign(ctx: Ctx, input: unknown) {
     await t.query(`insert into stage_history(design_id, from_stage, to_stage, by_user, reason) values ($1, null, 'request_raised', $2, 'Created')`, [designId, ctx.user.id]);
     return designId;
   });
-  await audit(ctx, 'design.create', id, 'ok', { studio: studio.code });
-  return { created: true, design: await getDesign(ctx, id) };
 }
 
 // ── Stage changes and archival ──────────────────────────────────────────────
@@ -297,6 +312,9 @@ export async function assignDesign(ctx: Ctx, id: string, body: { artistId?: stri
   if (override && !body.reason?.trim()) throw new HttpError(400, 'This is not the recommended artist. Give a reason for the override.');
   const kind = r.artist_id ? 'reassigned' : override ? 'override' : 'assigned';
   await ctx.db.tx(async (t) => {
+    // Lock the row: two managers assigning at once cannot both win.
+    const current = (await t.query<{ artist_id: string | null }>(`select artist_id from designs where id = $1 for update`, [id]))[0];
+    if ((current?.artist_id ?? null) !== (r.artist_id ?? null)) throw new HttpError(409, 'Someone else assigned this design a moment ago. Refresh and check.');
     await t.query(`update designs set artist_id = $2, waiting_on = 'artist', stage = case when stage = 'request_raised' then 'artist_assigned'::design_stage else stage end, stage_since = case when stage = 'request_raised' then now() else stage_since end where id = $1`, [id, body.artistId]);
     if (r.stage === 'request_raised') await t.query(`insert into stage_history(design_id, from_stage, to_stage, by_user, reason) values ($1,'request_raised','artist_assigned',$2,'Assigned')`, [id, ctx.user.id]);
     await t.query(`insert into allocations(design_id, artist_id, kind, hours, score, reason, by_user) values ($1,$2,$3,$4,$5,$6,$7)`, [

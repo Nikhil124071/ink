@@ -5,7 +5,17 @@ on:
   pull_request:
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: aliens
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U aliens" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -13,5 +23,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      - name: Tests (in-memory database)
+        run: npm test
+      - name: Tests (real PostgreSQL 16)
+        run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://aliens@localhost:5432/postgres
+          PG_BIN: /usr/lib/postgresql/16/bin
       - run: npm run build

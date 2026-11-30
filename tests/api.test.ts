@@ -3,14 +3,14 @@
  * in-memory PostgreSQL seeded with simulated data and one test persona per role.
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { connectPglite, migrate, type Db } from '../server/db';
+import type { Db } from '../server/db';
+import { freshDb } from './helpers/db';
 import { handle } from '../server/router';
 import { seedSimulated } from '../server/seed';
 
 let db: Db;
 beforeAll(async () => {
-  db = await connectPglite();
-  await migrate(db, { stubSupabaseAuth: true });
+  db = await freshDb();
   await seedSimulated(db, { designs: 150 });
 }, 120_000);
 
