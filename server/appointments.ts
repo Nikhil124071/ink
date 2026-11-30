@@ -107,8 +107,19 @@ function overlapMessage(e: unknown, slot: { date: string }, artistId: string, st
 async function createTasks(db: Db, apptId: string, designId: string, artistId: string, date: string) {
   const a = (await db.query<{ weekly_off: Weekday[] }>(`select weekly_off from artists where id = $1`, [artistId]))[0];
   const hol = (await db.query<{ day: string }>(`select to_char(day,'YYYY-MM-DD') as day from holidays`)).map((h) => h.day);
+  // Steps the design has already passed are recorded as done, never as overdue work.
+  const stage = (await db.query<{ stage: string }>(`select stage from designs where id = $1`, [designId]))[0]?.stage ?? '';
+  const passed: Record<string, string[]> = {
+    approved: ['Draft', 'Quality review', 'Client presentation', 'Revision', 'Final approval'],
+    appointment_confirmed: ['Draft', 'Quality review', 'Client presentation', 'Revision', 'Final approval'],
+    first_draft_shared: ['Draft', 'Quality review', 'Client presentation'],
+    client_feedback: ['Draft', 'Quality review', 'Client presentation'],
+    revision: ['Draft', 'Quality review', 'Client presentation'],
+  };
   for (const t of reversePlan(date, a.weekly_off, hol))
-    await db.query(`insert into design_tasks(appointment_id, design_id, step, due, mandatory, owner_role) values ($1,$2,$3,$4,$5,$6)`, [apptId, designId, t.step, t.due, t.mandatory, t.owner]);
+    await db.query(`insert into design_tasks(appointment_id, design_id, step, due, mandatory, owner_role, state) values ($1,$2,$3,$4,$5,$6,$7)`, [
+      apptId, designId, t.step, t.due, t.mandatory, t.owner, (passed[stage] ?? []).includes(t.step) ? 'done' : 'open',
+    ]);
 }
 const cancelTasks = (db: Db, apptId: string) => db.query(`update design_tasks set state = 'cancelled', updated_at = now() where appointment_id = $1 and state = 'open'`, [apptId]);
 

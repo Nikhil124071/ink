@@ -149,3 +149,16 @@ describe('health', () => {
     expect((await call('sm', 'GET', '/api/admin/health')).status).toBe(403);
   });
 });
+
+describe('quality and NPS', () => {
+  it('NPS = promoters − detractors; confidential to Cluster Manager and above', async () => {
+    const ids = (await db.query<{ id: string }>(`select id from designs where studio_code = 'SIM01' order by id limit 4`)).map((r) => r.id);
+    await db.query(`delete from feedback where kind = 'nps'`);
+    for (const [i, score] of [10, 9, 7, 3].entries()) await db.query(`insert into feedback(design_id, kind, score) values ($1,'nps',$2)`, [ids[i], score]);
+    const q = (await call('director', 'GET', '/api/quality/summary')).body;
+    expect(q.nps).toBe(25); // (2 promoters − 1 detractor) / 4
+    expect((await call('sm', 'GET', '/api/quality/summary')).status).toBe(403);
+    expect((await call('artist', 'GET', '/api/quality/summary')).status).toBe(403);
+    expect((await call('cm', 'GET', '/api/quality/summary')).status).toBe(200);
+  });
+});

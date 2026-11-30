@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { paths } from '../routes';
 import { useApi, useApiData } from '../api/ApiProvider';
 import { inr, stageLabel, type DesignDto, type Recommendation } from '../api/types';
 import { Button, Card, Notice, SampleBadge, Tag } from '../components/ui';
@@ -69,6 +71,7 @@ export function LiveAssign() {
         <div className="success-box" style={{ fontSize: 15, lineHeight: 1.5, padding: 14 }}>
           {done.id} assigned to {done.artistName}. Stage: {stageLabel(done.stage)}. Recorded with the reason in the assignment history.
         </div>
+        <Link to={paths.design(done.id)} className="btn btn--outline btn--md">Open {done.id}</Link>
         {token && !space && <Button variant="outline" onClick={makeSpace}>Create the Google Chat space</Button>}
         {space && <div className="success-box" style={{ fontSize: 15, padding: 14 }}>Google Chat space created and linked to {done.id}. Replies are now tracked against the 2-working-hour SLA.</div>}
         {error && <Notice>{error}</Notice>}

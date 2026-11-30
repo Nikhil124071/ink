@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { paths } from '../routes';
 import { useApi, useApiData } from '../api/ApiProvider';
 import { stageLabel, type DesignDto } from '../api/types';
 import { Button, Card, Notice, PageTitle, SampleBadge, Tag, type Tone } from '../components/ui';
@@ -93,11 +95,100 @@ export function LiveDesignsTab() {
                 {next.map((s) => (
                   <Button key={s} variant="outline" size="md" onClick={() => move(d.id, s)}>Mark as {stageLabel(s).toLowerCase()}</Button>
                 ))}
+                <Link to={paths.design(d.id)} className="btn btn--primary btn--md">Open design</Link>
               </div>
             )}
           </Card>
         );
       })}
+    </div>
+  );
+}
+
+type Appt = { id: string; designId: string; date: string; start: string; end: string; state: string };
+
+/** Today → "What to do next": next tattoo, then the most urgent designs, each one tap away. */
+export function LiveNextActions() {
+  const { me } = useApi();
+  const designs = useMyDesigns();
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const appts = useApiData<Appt[]>(me?.artistId ? `appointments?artist=${me.artistId}&from=${today}` : null, [me?.artistId]);
+  const next = appts.data?.find((a) => ['confirmed', 'reserved', 'pending_confirmation'].includes(a.state));
+  const urgent = [...(designs.data ?? [])].filter((d) => !['tattoo_completed', 'aftercare', 'closed', 'cancelled'].includes(d.stage)).sort((a, b) => rank(a) - rank(b)).slice(0, 3);
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      {me?.artistId && (
+        <Card size="lg" className="row" style={{ gap: 14 }}>
+          <div className="grow">
+            <div style={{ fontSize: 18, fontWeight: 700 }}>Next tattoo appointment</div>
+            <div className="muted" style={{ fontSize: 15, marginTop: 3 }}>
+              {next ? `${new Date(`${next.date}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} · ${next.start}–${next.end} · ${next.designId}${next.state !== 'confirmed' ? ' (not yet confirmed)' : ''}` : 'None booked'}
+            </div>
+          </div>
+          {next && <Link to={paths.design(next.designId)} className="chip chip--sm">Open</Link>}
+        </Card>
+      )}
+      {urgent.length === 0 && <div className="muted">Nothing urgent. Well done.</div>}
+      {urgent.map((d) => {
+        const t = designTag(d);
+        const nextStep = d.sla.status !== 'ok' ? 'Reply to the client' : d.stage === 'revision' ? 'Make the requested changes' : ['artist_assigned', 'briefing'].includes(d.stage) ? 'Start the design' : d.stage === 'in_progress' ? 'Upload the first draft' : d.stage === 'approved' ? 'Book the tattoo' : 'Check progress';
+        return (
+          <Card key={d.id} size="lg" className="stack" style={{ gap: 12 }}>
+            <div className="row row--between">
+              <Tag tone={t.tone} large>{t.label}</Tag>
+              <span className="muted" style={{ fontSize: 14 }}>{d.valueBand === 'high_value' ? 'HVT · ' : ''}{stageLabel(d.complexity)}</span>
+            </div>
+            <div>
+              <div style={{ fontSize: 20, fontWeight: 700 }}>{d.clientName} — {d.category}</div>
+              <div className="muted" style={{ fontSize: 15, marginTop: 4 }}>{d.id} · {stageLabel(d.stage)}</div>
+            </div>
+            <Link to={paths.design(d.id)} className="btn btn--primary">{nextStep}</Link>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+type Score = { sample: string | null; designsAssigned: number; designsCompleted: number; activeDesigns: number; onTimeApprovalPct: number | null; firstDraftApprovalPct: number | null; averageRevisions: number | null; complexityWeightedDesignHours: number; replySlaBreaches: number };
+
+/** Me → my scorecard (ratings stay with management). */
+export function LiveMeTab() {
+  const { me } = useApi();
+  const s = useApiData<Score>(me?.artistId ? `artists/${me.artistId}/scorecard` : null, [me?.artistId]);
+  if (!me?.artistId)
+    return (
+      <div className="stack" style={{ gap: 12 }}>
+        <PageTitle title="My performance" />
+        <div className="muted">Scorecards are for artists. Managers see each artist's scorecard from Live studio.</div>
+      </div>
+    );
+  const x = s.data;
+  const v = (n: number | null, suf = '') => (n === null ? '—' : `${n}${suf}`);
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <PageTitle title="My performance" sub="Delays caused by clients or leave are not counted against you" />
+      {s.error && <Notice>{s.error}</Notice>}
+      {x && (
+        <>
+          {x.sample && <SampleBadge>{x.sample}</SampleBadge>}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+            {[
+              [v(x.onTimeApprovalPct, '%'), 'Designs on time'],
+              [v(x.firstDraftApprovalPct, '%'), 'Approved at first draft'],
+              [v(x.averageRevisions), 'Changes per design'],
+              [String(x.replySlaBreaches), 'Late replies (2 h)'],
+              [String(x.activeDesigns), 'Designs in hand'],
+              [String(x.designsCompleted), 'Tattoos completed'],
+            ].map(([val, label]) => (
+              <div key={label} className="stat" style={{ padding: 16 }}>
+                <div className="stat__value" style={{ fontSize: 28 }}>{val}</div>
+                <div className="stat__label" style={{ fontSize: 15, marginTop: 4 }}>{label}</div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

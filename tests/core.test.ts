@@ -135,3 +135,21 @@ describe('allocation', () => {
     expect(complex.filter((r) => r.eligible).every((r) => ['expert', 'pro'].includes(byId.get(r.artistId)!.level))).toBe(true);
   });
 });
+
+import { redactSecrets } from '../src/core/redact';
+describe('secret redaction for exported Apps Script', () => {
+  it('removes keys, tokens, webhooks and secret-named values; keeps ordinary code', () => {
+    const src = [
+      "const GEMINI_KEY = 'AIzaSyA1234567890abcdefghijklmnopqrstuv';",
+      'var apiKey = "my-super-secret-value";',
+      "headers: { Authorization: 'Bearer ya29.a0AfH6SMBabcdefghijklmnopqrstuvwxyz' }",
+      "const hook = 'https://chat.googleapis.com/v1/spaces/AAAA/messages?key=k&token=t';",
+      '-----BEGIN PRIVATE KEY-----\nMIIEv\n-----END PRIVATE KEY-----',
+      "function onOpen() { SpreadsheetApp.getUi().createMenu('ADI'); }",
+    ].join('\n');
+    const r = redactSecrets(src);
+    expect(r.source).not.toMatch(/AIzaSy|my-super-secret|ya29\.|token=t|MIIEv/);
+    expect(r.source).toContain("function onOpen() { SpreadsheetApp.getUi().createMenu('ADI'); }");
+    expect(r.redactions).toBeGreaterThanOrEqual(5);
+  });
+});

@@ -9,6 +9,9 @@ import ClientIntel from './screens/ClientIntel';
 import Aftercare from './screens/Aftercare';
 import LiveChat from './screens/LiveChat';
 import RecoverBackend from './screens/RecoverBackend';
+import DesignDetail from './screens/DesignDetail';
+import ClientApproval from './screens/ClientApproval';
+import AdminHealth from './screens/AdminHealth';
 
 const screens = [
   { to: paths.artist, title: 'Artist — My work today', role: 'Artist' },
@@ -18,6 +21,8 @@ const screens = [
   { to: paths.ces, title: 'New design request', role: 'CES' },
   { to: paths.clients, title: 'Client happiness & risk', role: 'Cluster Manager' },
   { to: paths.aftercare, title: 'Aftercare & healing', role: 'Studio Manager' },
+  { to: paths.health, title: 'System health', role: 'Administrator' },
+  { to: paths.recover, title: 'Recover the old ADI code', role: 'Owner' },
 ];
 
 function ScreenIndex() {
@@ -58,6 +63,9 @@ export default function App() {
       <Route path={paths.clients} element={<ClientIntel />} />
       <Route path={paths.aftercare} element={<Aftercare />} />
       <Route path={paths.recover} element={<RecoverBackend />} />
+      <Route path="/designs/:id" element={<DesignDetail />} />
+      <Route path={paths.client} element={<ClientApproval />} />
+      <Route path={paths.health} element={<AdminHealth />} />
       <Route path="*" element={<ScreenIndex />} />
     </Routes>
   );

@@ -127,6 +127,9 @@ describe('complete design journey', () => {
     await call('sm', 'POST', `/api/appointments/${apt}/request-confirmation`);
     expect((await call('sm', 'POST', `/api/appointments/${apt}/confirm`, { evidence: 'Client confirmed in chat' })).body.state).toBe('confirmed');
     expect((await call('sm', 'GET', `/api/designs/${id}`)).body.stage).toBe('appointment_confirmed');
+    // The design was already approved: only the confirmation step is left open, nothing overdue.
+    const open = (await call('sm', 'GET', `/api/designs/${id}/tasks`)).body.filter((t: { state: string; appointmentId: string }) => t.appointmentId === apt && t.state === 'open');
+    expect(open.map((t: { step: string }) => t.step)).toEqual(['Appointment confirmation']);
   });
 
   it('completion: tattoo completed, planning tasks closed, aftercare Day 0/7/45/60 scheduled', async () => {

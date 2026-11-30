@@ -9,4 +9,7 @@ export const paths = {
   clients: '/clients',
   aftercare: '/aftercare',
   recover: '/admin/recover-backend',
+  design: (id: string) => `/designs/${id}`,
+  client: '/c/:token',
+  health: '/admin/health',
 } as const;

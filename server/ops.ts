@@ -334,3 +334,34 @@ export async function health(ctx: Ctx) {
     version: env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? 'local',
   };
 }
+
+// ── Quality & NPS (confidential: Cluster Manager and above) ─────────────────
+
+const RATING_VIEWERS: Role[] = ['system_admin', 'director', 'director_artistry', 'director_revenue', 'design_ops_manager', 'design_head', 'cluster_manager'];
+
+export async function qualitySummary(ctx: Ctx) {
+  if (!RATING_VIEWERS.includes(ctx.user.role)) throw new HttpError(403, 'Ratings are confidential to Cluster Managers and above.');
+  const params: unknown[] = [];
+  const where = visibleStudios(ctx, params);
+  const agg = (await ctx.db.query<{ stars: string | null; n_stars: number; promoters: number; detractors: number; n_nps: number }>(
+    `select avg(f.score) filter (where f.kind = 'stars')::text as stars, count(*) filter (where f.kind = 'stars')::int as n_stars,
+            count(*) filter (where f.kind = 'nps' and f.score >= 9)::int as promoters, count(*) filter (where f.kind = 'nps' and f.score <= 6)::int as detractors,
+            count(*) filter (where f.kind = 'nps')::int as n_nps
+       from feedback f join designs d on d.id = f.design_id join studios s on s.code = d.studio_code where ${where}`,
+    params,
+  ))[0];
+  const low = await ctx.db.query(
+    `select f.design_id as "designId", d.studio_code as "studioCode", d.category, f.score as stars, f.comment, f.at,
+            (select e.status from escalations e where e.design_id = f.design_id and e.note = 'Low rating' order by e.id desc limit 1) as "caseStatus"
+       from feedback f join designs d on d.id = f.design_id join studios s on s.code = d.studio_code
+      where f.kind = 'stars' and f.score <= 3 and ${where} order by f.at desc limit 50`,
+    params,
+  );
+  return {
+    averageStars: agg.stars === null ? null : Math.round(Number(agg.stars) * 10) / 10,
+    ratings: agg.n_stars,
+    nps: agg.n_nps ? Math.round(((agg.promoters - agg.detractors) / agg.n_nps) * 100) : null,
+    npsResponses: agg.n_nps,
+    lowRatings: low,
+  };
+}

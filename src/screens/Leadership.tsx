@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useApi, useApiData } from '../api/ApiProvider';
 import { inr, type Summary } from '../api/types';
+import { LiveQualityView, LiveRevenueView } from './live/LiveRevenue';
 import { Link } from 'react-router-dom';
 import { paths } from '../routes';
 import { ConfirmButton, Notice, Segmented, Tag, toneColor, type Tone, SampleBadge, todayLabel } from '../components/ui';
@@ -278,14 +279,14 @@ export default function Leadership() {
           <div className="muted" style={{ marginTop: 8, fontSize: 17 }}>{todayLabel()}</div>
           <div style={{ marginTop: 10 }}>
             <SampleBadge>
-              {api.status === 'ready' ? 'Revenue and Quality & NPS views are SAMPLE DATA until Zoho is connected' : 'SAMPLE DATA · every number on this page is illustrative'}
+              {api.status === 'ready' ? 'SIMULATOR data until the database and Zoho are connected · labels on each view say exactly what is shown' : 'SAMPLE DATA · every number on this page is illustrative'}
             </SampleBadge>
           </div>
         </div>
 
         {view === 'ops' && <OpsView />}
-        {view === 'revenue' && <RevenueView />}
-        {view === 'nps' && <NpsView />}
+        {view === 'revenue' && (api.status === 'ready' && api.me?.can.view_financials ? <LiveRevenueView /> : <RevenueView />)}
+        {view === 'nps' && (api.status === 'ready' ? <LiveQualityView /> : <NpsView />)}
       </div>
     </div>
   );

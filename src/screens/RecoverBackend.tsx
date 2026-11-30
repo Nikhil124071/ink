@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AppHeader, Button, Notice, PageTitle, PhoneScreen, ScrollArea } from '../components/ui';
 import { GOOGLE_CLIENT_ID } from '../google/GoogleChatProvider';
+import { redactSecrets } from '../core/redact';
 
 /**
  * Owner-only, read-only export of the old ADI Apps Script code through the official
@@ -44,15 +45,21 @@ export default function RecoverBackend() {
         const m = String(body?.error?.message ?? res.status);
         throw new Error(/has not been used|disabled/i.test(m) ? 'The Apps Script API is off for the Google Cloud project (step 1).' : /User has not enabled/i.test(m) ? 'Turn on "Google Apps Script API" in your Apps Script settings (step 2).' : m);
       }
-      const files = (body.files ?? []) as { name: string; type: string; source: string }[];
+      // Credentials never leave this browser tab: every file is scrubbed before saving.
+      let redactions = 0;
+      const files = ((body.files ?? []) as { name: string; type: string; source: string }[]).map((f) => {
+        const r = redactSecrets(f.source ?? '');
+        redactions += r.redactions;
+        return { name: f.name, type: f.type, source: r.source };
+      });
       const name = `ADI Apps Script export ${new Date().toISOString().slice(0, 10)}.json`;
       const meta = { name, mimeType: 'application/json' };
       const form = new FormData();
       form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
-      form.append('file', new Blob([JSON.stringify({ scriptId: id, exportedAt: new Date().toISOString(), files }, null, 2)], { type: 'application/json' }));
+      form.append('file', new Blob([JSON.stringify({ scriptId: id, exportedAt: new Date().toISOString(), redactions, files }, null, 2)], { type: 'application/json' }));
       const up = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
       if (!up.ok) throw new Error('Saving to Drive failed.');
-      setMsg(`Saved "${name}" (${files.length} files) to your Google Drive. Tell Claude it is done.`);
+      setMsg(`Saved "${name}" (${files.length} files, ${redactions} secret value(s) removed) privately to your Google Drive. Tell Claude it is done.`);
       setState('done');
     } catch (e) {
       setMsg((e as Error).message);
@@ -65,6 +72,12 @@ export default function RecoverBackend() {
       <AppHeader />
       <ScrollArea>
         <PageTitle title="Recover the old ADI code" sub="Read-only. Nothing in the old system changes." />
+        <div className="card" style={{ fontSize: 14, lineHeight: 1.5, color: 'var(--text-2)' }}>
+          <strong style={{ color: 'var(--text)' }}>What Google will ask you to allow</strong>
+          <br />• <em>View your Apps Script projects</em> (script.projects.readonly): reads the code; cannot edit, run or deploy it.
+          <br />• <em>See and create only the files this app makes</em> (drive.file): saves one new file; cannot see your other Drive files.
+          <br />API keys, tokens, passwords and webhook links found in the code are removed before saving. The file is private to you.
+        </div>
         <ol style={{ margin: 0, paddingLeft: 20, lineHeight: 1.6, fontSize: 15, color: 'var(--text-2)' }}>
           <li>
             Turn on the Apps Script API for the app:{' '}

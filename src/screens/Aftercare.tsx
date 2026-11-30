@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useApi } from '../api/ApiProvider';
+import { LiveAftercareList } from './live/LiveOps';
 import { paths } from '../routes';
 import { AppHeader, Card, Chip, ConfirmButton, DayBadge, PageTitle, PhoneScreen, RolePill, ScrollArea, toneColor, type Tone } from '../components/ui';
 
@@ -14,6 +16,7 @@ const checkIns: { stage: Stage; name: string; sub: string; state: string; tone: 
 ];
 
 export default function Aftercare() {
+  const live = useApi().status === 'ready';
   const [filter, setFilter] = useState<(typeof filters)[number]>('All');
   const [handled, setHandled] = useState(false);
   const rows = checkIns.filter((r) => filter === 'All' || r.stage === filter);
@@ -24,7 +27,11 @@ export default function Aftercare() {
         <RolePill to={paths.studio}>Studio Manager</RolePill>
       </AppHeader>
       <ScrollArea>
-        <PageTitle title="Healing check-ins" sub="AI sends these on time. You only act on concerns." sample />
+        <PageTitle title="Healing check-ins" sub="Day 0, 7, 45 and 60 after each tattoo. You only act on concerns." sample={!live} />
+        {live ? (
+          <LiveAftercareList />
+        ) : (
+          <>
 
         <div className="stack" style={{ background: 'var(--red-bg)', borderRadius: 20, padding: 16, gap: 10 }}>
           <div className="row row--between" style={{ fontSize: 13 }}>
@@ -62,6 +69,8 @@ export default function Aftercare() {
             </span>
           </Card>
         ))}
+          </>
+        )}
         <div className="fine-print">
           Day 0 aftercare PDF goes to the client chat when the deal is Closed Won. Day 45 asks for a healed photo. Day 60 offers a touch-up.
         </div>

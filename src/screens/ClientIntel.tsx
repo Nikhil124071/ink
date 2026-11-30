@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useApi } from '../api/ApiProvider';
+import { LiveClientIntel } from './live/LiveClientIntel';
 import { paths } from '../routes';
 import { AppHeader, ButtonLink, Card, ConfirmButton, PageTitle, PhoneScreen, RolePill, ScrollArea, toneColor, type Tone } from '../components/ui';
 import { BackIcon } from '../components/icons';
@@ -136,12 +138,13 @@ function ClientDetail({ onBack }: { onBack: () => void }) {
 
 export default function ClientIntel() {
   const [detail, setDetail] = useState(false);
+  const live = useApi().status === 'ready';
   return (
     <PhoneScreen>
       <AppHeader>
         <RolePill to={paths.leadership}>Cluster Manager</RolePill>
       </AppHeader>
-      <ScrollArea>{detail ? <ClientDetail onBack={() => setDetail(false)} /> : <ClientList onOpen={() => setDetail(true)} />}</ScrollArea>
+      <ScrollArea>{live ? <LiveClientIntel /> : detail ? <ClientDetail onBack={() => setDetail(false)} /> : <ClientList onOpen={() => setDetail(true)} />}</ScrollArea>
     </PhoneScreen>
   );
 }

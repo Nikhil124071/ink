@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useApi } from '../api/ApiProvider';
-import { LiveDesignsTab, liveCounts, useMyDesigns } from './ArtistDesignsLive';
+import { LiveDesignsTab, liveCounts, useMyDesigns, LiveMeTab, LiveNextActions } from './ArtistDesignsLive';
 import { ConnectGoogleChat } from '../components/ConnectGoogleChat';
 import { DraftSheet } from '../components/DraftSheet';
 import { listUpcomingEvents, type CalEvent } from '../google/calendarApi';
@@ -143,7 +143,7 @@ function TodayTab({ onSendUpdate, sent }: { onSendUpdate: () => void; sent: bool
 
       <SampleBadge>
         {counts
-          ? `${needReply === null ? '"Need a reply" is sample · ' : ''}Design counts from the registry${counts.simulated ? ' (simulated records)' : ''} · cards below are sample`
+          ? `${needReply === null ? '"Need a reply" is sample until you sign in to Google · ' : ''}Designs and appointments from the registry${counts.simulated ? ' (SIMULATED records)' : ''}`
           : needReply === null
             ? 'SAMPLE DATA · counts and cards below'
             : 'SAMPLE DATA · except "Need a reply", which is live'}
@@ -157,6 +157,10 @@ function TodayTab({ onSendUpdate, sent }: { onSendUpdate: () => void; sent: bool
       <h2 className="section-title" style={{ marginTop: 6 }}>
         What to do next
       </h2>
+      {counts ? (
+        <LiveNextActions />
+      ) : (
+          <>
 
       <Card size="lg" className="stack" style={{ gap: 14 }}>
         <div className="row row--between">
@@ -218,6 +222,8 @@ function TodayTab({ onSendUpdate, sent }: { onSendUpdate: () => void; sent: bool
           <div className="muted" style={{ fontSize: 15, marginTop: 3 }}>Tomorrow · 11 AM – 4 PM · Rohan, forearm</div>
         </div>
       </Card>
+          </>
+        )}
     </div>
   );
 }
@@ -443,7 +449,7 @@ export default function ArtistToday() {
         {tab === 'designs' && (api.status === 'ready' ? <LiveDesignsTab /> : <DesignsTab />)}
         {tab === 'chats' && <ChatsTab />}
         {tab === 'calendar' && <CalendarTab />}
-        {tab === 'me' && <MeTab />}
+        {tab === 'me' && (api.status === 'ready' ? <LiveMeTab /> : <MeTab />)}
       </ScrollArea>
 
       {sheetOpen && (

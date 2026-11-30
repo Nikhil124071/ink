@@ -9,7 +9,7 @@ import { getDb } from './db';
 import { createRecoveryAction, importTargets, recoveryList, revenueHistory, revenueSummary, targetPlan, updateRecoveryAction } from './revenue';
 import { crmAdapter } from './zoho/adapter';
 import { reconcile, syncCrm } from './zoho/sync';
-import { ackEscalation, artistsBoard, health, listEscalations, myAlerts, reopenEscalation, resolveEscalation, ROOT_CAUSES, scorecard, setSchedule, setSkills, setStatus } from './ops';
+import { qualitySummary, ackEscalation, artistsBoard, health, listEscalations, myAlerts, reopenEscalation, resolveEscalation, ROOT_CAUSES, scorecard, setSchedule, setSkills, setStatus } from './ops';
 import type { Db } from './db';
 import { cancel, complete, confirm, expireHolds, listAppointments, recommendSlots, requestConfirmation, reschedule, reserve } from './appointments';
 import { ROLE_LABEL } from '../src/core/domain';
@@ -34,6 +34,7 @@ const flag = (u: URL, k: string) => u.searchParams.get(k) === '1' || u.searchPar
 
 route('GET', '/api/me', async (ctx) =>
   json({
+    artistId: (await ctx.db.query<{ id: string }>(`select id from artists where user_id = $1 and active limit 1`, [ctx.user.id]))[0]?.id ?? null,
     id: ctx.user.id,
     email: ctx.user.email,
     name: ctx.user.name,
@@ -135,6 +136,7 @@ route('PUT', '/api/artists/:id/schedule', async (ctx, p) => json(await setSchedu
 route('PUT', '/api/artists/:id/skills', async (ctx, p) => json(await setSkills(ctx, p.id, await body(ctx))));
 route('POST', '/api/artists/:id/status', async (ctx, p) => json(await setStatus(ctx, p.id, await body(ctx))));
 route('GET', '/api/artists/:id/scorecard', async (ctx, p) => json(await scorecard(ctx, p.id)));
+route('GET', '/api/quality/summary', async (ctx) => json(await qualitySummary(ctx)));
 route('GET', '/api/admin/health', async (ctx) => json(await health(ctx)));
 route('GET', '/api/summary', async (ctx) => json(await summary(ctx)));
 

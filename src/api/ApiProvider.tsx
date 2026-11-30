@@ -1,9 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useGoogleChat } from '../google/GoogleChatProvider';
+import { setAuthHeaders } from './authHeaders';
 
 /** Who the server says you are (GET /api/me). */
 export type Me = {
   id: string;
+  artistId: string | null;
   email: string;
   name: string;
   role: string;
@@ -54,6 +56,10 @@ export function ApiProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [n, setN] = useState(0);
+
+  useEffect(() => {
+    setAuthHeaders((): Record<string, string> => (DEV && devUser ? { 'x-dev-user': devUser } : token ? { authorization: `Bearer ${token}` } : {}));
+  }, [devUser, token]);
 
   const call = useCallback(
     async <T,>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> => {

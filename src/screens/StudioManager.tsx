@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useApi } from '../api/ApiProvider';
 import { LiveAssign } from './StudioAssignLive';
+import { LiveAlertsTab, LiveStudioTab } from './live/LiveOps';
 import { ConnectGoogleChat } from '../components/ConnectGoogleChat';
 import { createSpace, type ChatSpace } from '../google/chatApi';
 import { isAuthError, useGoogleChat } from '../google/GoogleChatProvider';
@@ -240,11 +241,11 @@ export default function StudioManager() {
         <RolePill to={paths.leadership}>Studio Manager</RolePill>
       </AppHeader>
       <ScrollArea withNav>
-        <PageTitle title={headings[tab]} sub={api.status === 'ready' && api.me ? `${api.me.name} · ${api.me.studios.includes('*') ? 'All studios' : api.me.studios.join(', ')}` : 'Indiranagar studio · Bengaluru'} sample={tab === 'assign' ? (api.status === 'ready' && api.me?.can.assign ? false : 'SAMPLE request · Assign creates a real Chat space when signed in') : true} />
+        <PageTitle title={headings[tab]} sub={api.status === 'ready' && api.me ? `${api.me.name} · ${api.me.studios.includes('*') ? 'All studios' : api.me.studios.join(', ')}` : 'Indiranagar studio · Bengaluru'} sample={api.status === 'ready' ? false : tab === 'assign' ? 'SAMPLE request · Assign creates a real Chat space when signed in' : true} />
         <div className="stack" style={{ gap: 12 }}>
-          {tab === 'live' && <LiveTab />}
+          {tab === 'live' && (api.status === 'ready' ? <LiveStudioTab /> : <LiveTab />)}
           {tab === 'assign' && (api.status === 'ready' && api.me?.can.assign ? <LiveAssign /> : <AssignTab />)}
-          {tab === 'alerts' && <AlertsTab />}
+          {tab === 'alerts' && (api.status === 'ready' ? <LiveAlertsTab /> : <AlertsTab />)}
         </div>
       </ScrollArea>
       <BottomNav tabs={tabs} active={tab} onChange={setTab} />
