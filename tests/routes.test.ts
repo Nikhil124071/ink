@@ -2,7 +2,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ROUTES } from '../server/router';
+import { PUBLIC_ROUTES, ROUTES } from '../server/router';
 
 function vercelFileFor(segments: string[], dir = 'api'): boolean {
   if (!segments.length) return false;
@@ -20,5 +20,11 @@ describe('deployment coverage', () => {
     );
     const missing = paths.filter((p) => !vercelFileFor(p.split('/')));
     expect(missing).toEqual([]);
+  });
+  it('has a Vercel entry file for every public client-link path', () => {
+    const paths = PUBLIC_ROUTES().map((r) =>
+      r.split(' ')[1].replaceAll('([\\w-]+)', 'X').replace(/^\^\\\/api\\\//, '').replace(/\\\/\?\$$/, '').replace(/\\\//g, '/'),
+    );
+    expect(paths.filter((p) => !vercelFileFor(p.split('/')))).toEqual([]);
   });
 });

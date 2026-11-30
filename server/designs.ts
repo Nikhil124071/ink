@@ -9,6 +9,7 @@ import type { Artist, Complexity, DesignStage } from '../src/core/domain';
 import { DESIGN_STAGES } from '../src/core/domain';
 import { assertCan, can, MATRIX } from '../src/core/permissions';
 import { assessReply } from '../src/core/sla';
+import { briefCheck } from '../src/core/brief';
 import { audit, badRequest, HttpError, notFound, type Ctx } from './http';
 
 // ── Visibility filter ───────────────────────────────────────────────────────
@@ -66,11 +67,19 @@ type DesignRow = {
   data_source: string;
   archived_at: string | null;
   created_at: string;
+  brief: string | null;
+  placement: string | null;
+  brief_score: number | null;
+  brief_gaps: string[] | null;
+  approved_version: number | null;
+  approved_at: string | null;
+  tattoo_date: string | null;
 };
 
 const SELECT = `select d.id, d.studio_code, s.cluster_id, d.client_name, d.artist_id, a.name as artist_name, a.user_id as artist_user_id,
   d.category, d.complexity, d.urgency, d.value_band, d.cover_up, d.tattoo_value, d.advance_received, d.design_deadline, d.stage,
-  d.stage_since, d.approval_status, d.chat_space, d.last_client_message_at, d.last_artist_message_at, d.data_source, d.archived_at, d.created_at
+  d.stage_since, d.approval_status, d.chat_space, d.last_client_message_at, d.last_artist_message_at, d.data_source, d.archived_at, d.created_at,
+  d.brief, d.placement, d.brief_score, d.brief_gaps, d.approved_version, d.approved_at, to_char(d.tattoo_date,'YYYY-MM-DD') as tattoo_date
   from designs d join studios s on s.code = d.studio_code left join artists a on a.id = d.artist_id`;
 
 const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
@@ -103,6 +112,13 @@ function present(ctx: Ctx, r: DesignRow) {
     dataSource: r.data_source,
     archived: !!r.archived_at,
     createdAt: iso(r.created_at),
+    brief: r.brief,
+    placement: r.placement,
+    briefScore: r.brief_score,
+    briefGaps: r.brief_gaps ?? [],
+    approvedVersion: r.approved_version,
+    approvedAt: iso(r.approved_at),
+    tattooDate: r.tattoo_date,
     ...(money ? { tattooValue: value, advanceReceived: advance, balance: Math.max(0, value - advance) } : {}),
   };
 }
@@ -199,12 +215,13 @@ async function insertDesign(ctx: Ctx, d: z.infer<typeof CreateDesign>, studio: {
     const identity = d.clientContact ? createHash('sha256').update(d.clientContact.toLowerCase().replace(/\s+/g, '')).digest('hex') : null;
     const source = studio.code.startsWith('SIM') ? 'simulated' : 'live';
     await t.query(`insert into clients(id, display_name, identity_hash, data_source) values ($1,$2,$3,$4)`, [clientId, d.clientName, identity, source]);
+    const bc = briefCheck(d.brief);
     await t.query(
       `insert into designs(id, studio_code, client_id, client_name, category, complexity, urgency, value_band, cover_up, placement, brief,
-         tattoo_value, advance_received, design_deadline, stage, waiting_on, request_key, data_source, created_by)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'request_raised','studio_manager',$15,$16,$17)`,
+         tattoo_value, advance_received, design_deadline, stage, waiting_on, request_key, data_source, created_by, brief_score, brief_gaps)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'request_raised','studio_manager',$15,$16,$17,$18,$19)`,
       [designId, studio.code, clientId, d.clientName, d.category, d.complexity, d.urgency, d.tattooValue >= 35000 ? 'high_value' : 'standard',
-        d.coverUp, d.placement ?? null, d.brief, d.tattooValue, d.advanceReceived, d.designDeadline ?? null, d.requestKey, source, ctx.user.id],
+        d.coverUp, d.placement ?? null, d.brief, d.tattooValue, d.advanceReceived, d.designDeadline ?? null, d.requestKey, source, ctx.user.id, bc.score, bc.gaps],
     );
     await t.query(`insert into stage_history(design_id, from_stage, to_stage, by_user, reason) values ($1, null, 'request_raised', $2, 'Created')`, [designId, ctx.user.id]);
     return designId;

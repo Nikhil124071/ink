@@ -11,6 +11,8 @@ export interface Db {
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
   tx<T>(fn: (db: Db) => Promise<T>): Promise<T>;
   kind: 'postgres' | 'pglite';
+  /** Releases connections (tests and scripts). */
+  close?: () => Promise<void>;
 }
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../db/migrations/', import.meta.url));
@@ -53,7 +55,7 @@ export async function connectPostgres(url: string): Promise<Db> {
       return fn(wrap(s));
     },
   });
-  return wrap(sql as unknown as Conn);
+  return Object.assign(wrap(sql as unknown as Conn), { close: () => sql.end({ timeout: 5 }) });
 }
 
 export async function connectPglite(dataDir?: string): Promise<Db> {

@@ -3,7 +3,9 @@
  * local dev server, so production and development run the same code.
  */
 import { archiveDesign, assignDesign, changeStage, createDesign, getDesign, linkChatSpace, listDesigns, recommendForDesign, summary } from './designs';
-import { badRequest, endpoint, json, notFound, type Ctx } from './http';
+import { badRequest, endpoint, errorResponse, HttpError, json, notFound, type Ctx } from './http';
+import { clientDecision, clientFeedback, clientFile, clientView, fileForStaff, listAftercare, listVersions, qualityReview, QUALITY_CHECKS, shareVersion, updateAftercare, uploadVersion } from './journey';
+import { getDb } from './db';
 import type { Db } from './db';
 import { cancel, complete, confirm, expireHolds, listAppointments, recommendSlots, requestConfirmation, reschedule, reserve } from './appointments';
 import { ROLE_LABEL } from '../src/core/domain';
@@ -91,18 +93,59 @@ route('POST', '/api/appointments/expire', async (ctx) => {
   if (!['system_admin', 'design_ops_manager'].includes(ctx.user.role)) return json({ error: 'Not allowed.' }, 403);
   return json(await expireHolds(ctx.db, ctx.now));
 });
+route('GET', '/api/designs/:id/versions', async (ctx, p) => json(await listVersions(ctx, p.id)));
+route('POST', '/api/designs/:id/versions', async (ctx, p) => json(await uploadVersion(ctx, p.id, await body(ctx)), 201));
+route('POST', '/api/designs/:id/quality', async (ctx, p) => json(await qualityReview(ctx, p.id, await body(ctx))));
+route('POST', '/api/designs/:id/share', async (ctx, p) => {
+  const origin = process.env.APP_ORIGIN ?? ctx.req.headers.get('origin') ?? new URL(ctx.req.url).origin;
+  return json(await shareVersion(ctx, p.id, Number((await body(ctx)).version), origin));
+});
+route('GET', '/api/files/:id', async (ctx, p) => fileForStaff(ctx, p.id));
+route('GET', '/api/quality-checks', async () => json(QUALITY_CHECKS));
+route('GET', '/api/aftercare', async (ctx, _p, u) => json(await listAftercare(ctx, { status: u.searchParams.get('status') ?? undefined })));
+route('PATCH', '/api/aftercare/:id', async (ctx, p) => json(await updateAftercare(ctx, Number(p.id), await body(ctx))));
 route('GET', '/api/summary', async (ctx) => json(await summary(ctx)));
 
 /** Every registered method + path, e.g. 'GET /api/designs/:id' (used by the deploy-coverage test). */
 export const ROUTES = () => routes.map((r) => `${r.method} ${r.pattern.source}`);
 
+// ── Public client links: the unguessable link is the credential; no staff sign-in. ──
+type PublicHandler = (db: Db, token: string, req: Request) => Promise<Response>;
+const publicRoutes: { method: string; pattern: RegExp; handler: PublicHandler }[] = [
+  { method: 'GET', pattern: /^\/api\/client\/([\w-]+)\/?$/, handler: async (db, t) => json(await clientView(db, t)) },
+  { method: 'GET', pattern: /^\/api\/client\/([\w-]+)\/file\/?$/, handler: (db, t) => clientFile(db, t) },
+  { method: 'POST', pattern: /^\/api\/client\/([\w-]+)\/decision\/?$/, handler: async (db, t, r) => json(await clientDecision(db, t, await r.json().catch(() => ({})))) },
+  { method: 'POST', pattern: /^\/api\/client\/([\w-]+)\/feedback\/?$/, handler: async (db, t, r) => json(await clientFeedback(db, t, await r.json().catch(() => ({})))) },
+];
+const ipHits = new Map<string, { n: number; reset: number }>();
+function ipLimit(req: Request) {
+  const ip = (req.headers.get('x-forwarded-for') ?? 'local').split(',')[0].trim();
+  const now = Date.now();
+  const h = ipHits.get(ip);
+  if (!h || h.reset < now) return void ipHits.set(ip, { n: 1, reset: now + 60_000 });
+  if (++h.n > 30) throw new HttpError(429, 'Too many requests. Wait a minute.');
+}
+
+/** Every public method + path (client links). */
+export const PUBLIC_ROUTES = () => publicRoutes.map((r) => `${r.method} ${r.pattern.source}`);
+
 /** Handles any /api/... request. `db` is injected in tests. */
-export function handle(req: Request, opts: { db?: Db } = {}): Promise<Response> {
+export async function handle(req: Request, opts: { db?: Db } = {}): Promise<Response> {
   const url = new URL(req.url);
+  const pub = publicRoutes.find((r) => r.method === req.method && r.pattern.test(url.pathname));
+  if (pub) {
+    try {
+      ipLimit(req);
+      const token = url.pathname.match(pub.pattern)![1];
+      return await pub.handler(opts.db ?? (await getDb()), token, req);
+    } catch (e) {
+      return errorResponse(e);
+    }
+  }
   const match = routes.find((r) => r.method === req.method && r.pattern.test(url.pathname));
   if (!match) {
     const known = routes.some((r) => r.pattern.test(url.pathname));
-    return Promise.resolve(json({ error: known ? 'Method not allowed.' : 'Not found.' }, known ? 405 : 404));
+    return json({ error: known ? 'Method not allowed.' : 'Not found.' }, known ? 405 : 404);
   }
   const m = url.pathname.match(match.pattern)!;
   const params = Object.fromEntries(match.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));

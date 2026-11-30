@@ -12,6 +12,7 @@ import { assertCan } from '../src/core/permissions';
 import { addDays, earliestFeasibleDate, reversePlan, weekdayOf } from '../src/core/reversePlan';
 import type { Db } from './db';
 import { audit, badRequest, HttpError, notFound, type Ctx } from './http';
+import { scheduleAftercare } from './journey';
 
 const ACTIVE = ['reserved', 'pending_confirmation', 'confirmed'];
 /** Roles allowed to cancel a CONFIRMED appointment (old rule A13: not the Studio Manager). */
@@ -202,7 +203,9 @@ export function confirm(ctx: Ctx, id: string, evidence?: string) {
   if (!evidence?.trim()) throw badRequest('Add the evidence of the client confirming (their reply or the payment note).');
   return transition(ctx, id, ['pending_confirmation'], 'confirmed', 'confirm', async (t, r) => {
     await t.query(`update appointments set confirmation_evidence = $2, hold_until = null where id = $1`, [id, evidence.trim()]);
-    await t.query(`update designs set tattoo_date = $2::date, stage = case when stage = 'approved' then 'appointment_confirmed'::design_stage else stage end where id = $1`, [r.design_id, istDate(new Date(r.starts_at))]);
+    const moved = await t.query(`update designs set tattoo_date = $2::date, stage = 'appointment_confirmed', stage_since = now() where id = $1 and stage = 'approved' returning id`, [r.design_id, istDate(new Date(r.starts_at))]);
+    if (!moved.length) await t.query(`update designs set tattoo_date = $2::date where id = $1`, [r.design_id, istDate(new Date(r.starts_at))]);
+    else await t.query(`insert into stage_history(design_id, from_stage, to_stage, by_user, reason) values ($1,'approved','appointment_confirmed',$2,$3)`, [r.design_id, ctx.user.id, `Appointment ${id} confirmed`]);
   }, evidence.trim().slice(0, 200));
 }
 
@@ -218,8 +221,11 @@ export async function cancel(ctx: Ctx, id: string, reason?: string) {
 
 export async function complete(ctx: Ctx, id: string) {
   return transition(ctx, id, ['confirmed'], 'completed', 'complete', async (t, r) => {
-    await t.query(`update designs set stage = 'tattoo_completed', stage_since = now() where id = $1 and stage in ('appointment_confirmed','approved')`, [r.design_id]);
+    const prev = (await t.query<{ stage: string }>(`select stage from designs where id = $1`, [r.design_id]))[0]?.stage;
+    const moved = await t.query(`update designs set stage = 'tattoo_completed', stage_since = now() where id = $1 and stage in ('appointment_confirmed','approved') returning id`, [r.design_id]);
+    if (moved.length) await t.query(`insert into stage_history(design_id, from_stage, to_stage, by_user, reason) values ($1,$2,'tattoo_completed',$3,$4)`, [r.design_id, prev, ctx.user.id, `Appointment ${id} completed`]);
     await t.query(`update design_tasks set state = 'done', updated_at = now() where appointment_id = $1 and state = 'open'`, [id]);
+    await scheduleAftercare(t, r.design_id, istDate(ctx.now)); // Day 0 / 7 / 45 / 60
   });
 }
 
