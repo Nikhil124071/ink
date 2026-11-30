@@ -94,9 +94,12 @@ async function artistWorks(db: Db, artistId: string, date: string) {
 }
 
 function overlapMessage(e: unknown, slot: { date: string }, artistId: string, station?: string | null) {
-  const m = String((e as Error).message);
+  const err = e as { message?: string; code?: string; constraint_name?: string };
+  const m = `${err.constraint_name ?? ''} ${err.message ?? ''}`;
   if (m.includes('no_artist_overlap')) return new HttpError(409, `This slot is no longer free: artist overlap ${artistId} ${slot.date}.`);
   if (m.includes('no_station_overlap')) return new HttpError(409, `This slot is no longer free: station overlap ${station} ${slot.date}.`);
+  // 23P01 exclusion violation, 40P01 deadlock, 40001 serialization: another booking won the race.
+  if (['23P01', '40P01', '40001'].includes(err.code ?? '')) return new HttpError(409, `This slot is no longer free (${slot.date}). Pick another time.`);
   return null;
 }
 
