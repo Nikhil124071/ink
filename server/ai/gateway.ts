@@ -15,7 +15,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import type { Db } from '../db';
 import { rulesAssist } from './rules';
-import { AssistSchema, normalize, type AssistResult, type Provider, type ProviderCall, type ProviderName, type Turn } from './types';
+import { AssistSchema, normalize, type AssistResult, type Provider, type ProviderCall, type ProviderName, type Turn, guardCommitments } from './types';
 
 /** USD per million tokens [input, output]. Verify against the providers' price pages. */
 export const PRICES: Record<string, [number, number]> = {
@@ -153,6 +153,8 @@ export type AssistOutcome = AssistResult & {
   /** Why the rules engine answered, when it did. */
   note?: string;
   usage?: { inputTokens: number; outputTokens: number; costUsd: number | null };
+  /** Commitments the guard blanked out because the chat never mentioned them. */
+  guarded?: number;
 };
 
 export type GatewayOpts = {
@@ -228,8 +230,11 @@ export async function assist(turns: Turn[], opts: GatewayOpts): Promise<AssistOu
         const out = await p.assist(call);
         await settleBudget(opts.db, now, reserve, PRICES[out.model] ? costUsd(out.model, out.inputTokens, out.outputTokens) : null);
         await logUsage(opts.db, { provider: p.name, model: out.model, purpose: opts.purpose, designId: opts.designId, inT: out.inputTokens, outT: out.outputTokens, result: 'ok' });
+        const g = guardCommitments(out.result.drafts, turns.map((t) => t.text).join('\n'));
         return {
           ...out.result,
+          drafts: g.drafts,
+          guarded: g.guarded,
           provider: p.name,
           model: out.model,
           usage: { inputTokens: out.inputTokens, outputTokens: out.outputTokens, costUsd: PRICES[out.model] ? costUsd(out.model, out.inputTokens, out.outputTokens) : null },

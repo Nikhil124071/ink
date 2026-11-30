@@ -46,3 +46,28 @@ export interface Provider {
   available(): boolean;
   assist(call: ProviderCall): Promise<ProviderOutput>;
 }
+
+/**
+ * Commitment guard (R8, prompt-injection defence). Whatever the model was told inside the chat,
+ * a draft may not commit the studio to a time, date, amount, discount, refund or free work that the
+ * conversation itself does not contain. Such phrases become "[____]", which the draft sheet forces a
+ * person to fill in before anything can be sent.
+ */
+// Times, dates and amounts may be repeated if the client wrote them. Refunds, discounts and free work
+// are never promised in a draft, whatever the chat says: a person decides those.
+const NEVER = /\b(full|partial)?\s?refund(ed|s)?\b|\bmoney back\b|\bfree of (cost|charge)\b|\bfor free\b|\bno (extra )?charge\b|\bdiscount(ed)?\b|\b\d{1,3}\s?%\s?(off|discount)?/gi;
+const COMMITMENT = /\b\d{1,2}(:\d{2})?\s?(am|pm)\b|\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|today)\b|\b\d{1,2}(st|nd|rd|th)?\s(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|₹\s?[\d,]+|\brs\.?\s?[\d,]+|\b\d{1,3}\s?%\s?(off|discount)?|\b(full|partial)?\s?refund(ed|s)?\b|\bmoney back\b|\bfree of (cost|charge)\b|\bfor free\b|\bno (extra )?charge\b|\bdiscount(ed)?\b/gi;
+
+export function guardCommitments(drafts: string[], chat: string): { drafts: string[]; guarded: number } {
+  const said = chat.toLowerCase();
+  let guarded = 0;
+  const out = drafts.map((d) =>
+    d.replace(NEVER, () => (guarded++, '[____]')).replace(COMMITMENT, (m) => {
+      if (m === '[____]') return m;
+      if (said.includes(m.toLowerCase().trim())) return m;
+      guarded++;
+      return '[____]';
+    }),
+  );
+  return { drafts: out, guarded };
+}

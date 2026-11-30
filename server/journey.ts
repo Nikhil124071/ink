@@ -231,6 +231,7 @@ export async function clientFeedback(db: Db, token: string, input: unknown) {
   const p = Feedback.safeParse(input);
   if (!p.success) throw badRequest('Stars 1–5; recommend score 0–10.');
   const a = await byToken(db, token);
+  if (Date.parse(new Date(a.expires_at).toISOString()) < Date.now()) throw new HttpError(410, 'This link has expired. Ask the studio for a new one.');
   return db.tx(async (t) => {
     const claimed = await t.query(`update client_actions set feedback_at = now() where id = $1 and used_at is not null and feedback_at is null returning id`, [a.id]);
     if (!claimed.length) throw new HttpError(409, 'Feedback for this design is already recorded.');

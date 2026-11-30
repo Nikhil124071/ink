@@ -49,27 +49,38 @@ export async function queueAlert(db: Db, a: { designId: string; studioCode: stri
     );
 }
 
-export async function dispatch(db: Db, transport: Transport = webhookTransport(), now = new Date()) {
-  const due = await db.query<{ id: number; studio_code: string | null; to_role: string | null; message: string | null; attempts: number }>(
-    `select id, studio_code, to_role, message, attempts from notifications where status = 'queued' and next_try_at <= $1 order by id limit 100`,
-    [now.toISOString()],
-  );
+/**
+ * Delivers due alerts in batches of 100 until none are due or the time budget is used (R8: a burst of
+ * thousands clears in one scheduled run instead of one batch per run). Failures back off and are retried later.
+ */
+export async function dispatch(db: Db, transport: Transport = webhookTransport(), now = new Date(), budgetMs = 20_000) {
+  const started = Date.now();
+  let total = 0;
   let sent = 0;
   let failed = 0;
-  for (const n of due) {
-    try {
-      const text = `*${ROLE_WORDS[n.to_role ?? ''] ?? 'Team'}:* ${n.message ?? ''}`;
-      const r = await transport(n.studio_code, text);
-      await db.query(`update notifications set status = 'sent', sent_at = $2, channel = $3, attempts = attempts + 1, last_error = null where id = $1`, [n.id, now.toISOString(), r === 'sent' ? 'chat' : 'in_app']);
-      sent++;
-    } catch (e) {
-      const attempts = n.attempts + 1;
-      const final = attempts > BACKOFF_MIN.length;
-      await db.query(`update notifications set attempts = $2, status = $3, next_try_at = $4, last_error = $5 where id = $1`, [
-        n.id, attempts, final ? 'failed' : 'queued', new Date(now.getTime() + (BACKOFF_MIN[Math.min(attempts - 1, BACKOFF_MIN.length - 1)] ?? 60) * 60_000).toISOString(), (e as Error).message.slice(0, 300),
-      ]);
-      failed++;
+  for (;;) {
+    const due = await db.query<{ id: number; studio_code: string | null; to_role: string | null; message: string | null; attempts: number }>(
+      `select id, studio_code, to_role, message, attempts from notifications where status = 'queued' and next_try_at <= $1 order by id limit 100`,
+      [now.toISOString()],
+    );
+    if (!due.length) break;
+    total += due.length;
+    for (const n of due) {
+      try {
+        const text = `*${ROLE_WORDS[n.to_role ?? ''] ?? 'Team'}:* ${n.message ?? ''}`;
+        const r = await transport(n.studio_code, text);
+        await db.query(`update notifications set status = 'sent', sent_at = $2, channel = $3, attempts = attempts + 1, last_error = null where id = $1`, [n.id, now.toISOString(), r === 'sent' ? 'chat' : 'in_app']);
+        sent++;
+      } catch (e) {
+        const attempts = n.attempts + 1;
+        const final = attempts > BACKOFF_MIN.length;
+        await db.query(`update notifications set attempts = $2, status = $3, next_try_at = $4, last_error = $5 where id = $1`, [
+          n.id, attempts, final ? 'failed' : 'queued', new Date(now.getTime() + (BACKOFF_MIN[Math.min(attempts - 1, BACKOFF_MIN.length - 1)] ?? 60) * 60_000).toISOString(), (e as Error).message.slice(0, 300),
+        ]);
+        failed++;
+      }
     }
+    if (Date.now() - started > budgetMs) break;
   }
-  return { due: due.length, sent, failed };
+  return { due: total, sent, failed, remaining: (await db.query<{ n: number }>(`select count(*)::int n from notifications where status = 'queued' and next_try_at <= $1`, [now.toISOString()]))[0].n };
 }
