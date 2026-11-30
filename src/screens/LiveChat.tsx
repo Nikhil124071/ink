@@ -6,6 +6,7 @@ import { PhoneScreen, ScrollArea } from '../components/ui';
 import { FileIcon } from '../components/icons';
 import { getSpace, listMessages, sendMessage, spaceUrl, type ChatMessage, type ChatSpace } from '../google/chatApi';
 import { isAuthError, useGoogleChat } from '../google/GoogleChatProvider';
+import { getNames } from '../google/peopleApi';
 
 const POLL_MS = 8000;
 
@@ -39,7 +40,14 @@ export default function LiveChat() {
   const [space, setSpace] = useState<ChatSpace | null>(null);
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [names, setNames] = useState<Map<string, string>>(new Map());
   const bottom = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!token || !messages) return;
+    const ids = messages.map((m) => m.sender?.name).filter((n): n is string => !!n);
+    getNames(token, ids).then(setNames);
+  }, [token, messages]);
 
   const handle = useCallback(
     (e: unknown) => {
@@ -104,7 +112,7 @@ export default function LiveChat() {
                 );
               const bot = m.sender?.type === 'BOT';
               return (
-                <IncomingMessage key={m.name} ai={bot} author={`${m.sender?.displayName || (bot ? 'Chat app' : 'Member')} · ${time(m.createTime)}`}>
+                <IncomingMessage key={m.name} ai={bot} author={`${m.sender?.displayName || (m.sender?.name && names.get(m.sender.name)) || (bot ? 'Chat app' : 'Member')} · ${time(m.createTime)}`}>
                   <Bubble>
                     <MessageBody m={m} />
                   </Bubble>

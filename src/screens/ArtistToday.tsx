@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ConnectGoogleChat } from '../components/ConnectGoogleChat';
-import { listSpaces, type ChatSpace } from '../google/chatApi';
+import { listUpcomingEvents, type CalEvent } from '../google/calendarApi';
+import { enableApiUrl, isApiDisabled } from '../google/googleError';
+import { getNames } from '../google/peopleApi';
+import { formatWait, useInbox } from '../google/useInbox';
 import { isAuthError, useGoogleChat } from '../google/GoogleChatProvider';
 import { Link } from 'react-router-dom';
 import { paths } from '../routes';
@@ -104,6 +107,7 @@ function Thumb({ light, children }: { light?: boolean; children: React.ReactNode
 }
 
 function TodayTab({ onSendUpdate, sent }: { onSendUpdate: () => void; sent: boolean }) {
+  const { needReply } = useInbox();
   const [status, setStatus] = useState<Status>('Available');
   const [meeraShared, setMeeraShared] = useState(false);
 
@@ -136,7 +140,7 @@ function TodayTab({ onSendUpdate, sent }: { onSendUpdate: () => void; sent: bool
       )}
 
       <StatGrid columns={3}>
-        <Stat icon={<ChatIcon size={22} color="var(--red)" />} value="2" label="Need a reply" color="var(--red)" valueSize={36} />
+        <Stat icon={<ChatIcon size={22} color="var(--red)" />} value={needReply ?? 2} label="Need a reply" color="var(--red)" valueSize={36} />
         <Stat icon={<ClockIcon size={22} color="var(--orange)" />} value="3" label="Due today" color="var(--orange)" valueSize={36} />
         <Stat icon={<PaletteIcon size={22} />} value="8" label="My designs" valueSize={36} />
       </StatGrid>
@@ -244,42 +248,41 @@ function SampleChats() {
   );
 }
 
-function relativeTime(iso?: string) {
-  if (!iso) return '';
-  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (mins < 1) return 'now';
-  if (mins < 60) return `${mins}m`;
-  if (mins < 24 * 60) return `${Math.floor(mins / 60)}h ${mins % 60}m`;
-  return new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' });
-}
+const statusColor = { urgent: 'var(--red)', due: 'var(--orange)', ok: 'transparent' } as const;
+const statusText = { urgent: 'var(--red-text)', due: 'var(--orange-text)', ok: 'var(--text-4)' } as const;
 
 function LiveChats() {
-  const { token, disconnect } = useGoogleChat();
-  const [spaces, setSpaces] = useState<ChatSpace[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { token } = useGoogleChat();
+  const { items, error } = useInbox();
+  const [names, setNames] = useState<Map<string, string>>(new Map());
 
   useEffect(() => {
-    if (!token) return;
-    listSpaces(token).then(setSpaces, (e) => (isAuthError(e) ? disconnect() : setError((e as Error).message)));
-  }, [token, disconnect]);
+    if (!token || !items) return;
+    const ids = items.map((i) => i.last?.sender?.name).filter((n): n is string => !!n);
+    getNames(token, ids).then(setNames);
+  }, [token, items]);
 
   if (error) return <div style={{ color: 'var(--red-text)', fontSize: 15 }}>{error}</div>;
-  if (!spaces) return <div className="muted">Loading your Google Chat spaces…</div>;
-  if (!spaces.length) return <div className="muted">No Google Chat spaces yet.</div>;
+  if (!items) return <div className="muted">Loading your Google Chat spaces…</div>;
+  if (!items.length) return <div className="muted">No Google Chat spaces yet.</div>;
   return (
     <>
-      {spaces.map((sp) => (
-        <Link key={sp.name} to={paths.liveChat(sp.name)} className="card row">
-          <Dot color="transparent" />
-          <div className="grow">
-            <div className="ellipsis" style={{ fontSize: 17, fontWeight: 600 }}>{sp.displayName || 'Group chat'}</div>
-            <div className="muted ellipsis" style={{ fontSize: 15, marginTop: 3 }}>
-              {sp.membershipCount?.joinedDirectHumanUserCount ?? '—'} members{sp.externalUserAllowed ? ' · includes clients' : ''}
+      {items.map(({ space, last, status }) => {
+        const who = last?.sender?.type === 'BOT' ? 'AI' : last?.sender?.name ? names.get(last.sender.name) : undefined;
+        const preview = last ? `${who ? `${who}: ` : ''}${last.text || 'Attachment'}` : 'No messages yet';
+        return (
+          <Link key={space.name} to={paths.liveChat(space.name)} className="card row">
+            <Dot color={statusColor[status]} />
+            <div className="grow">
+              <div className="ellipsis" style={{ fontSize: 17, fontWeight: 600 }}>{space.displayName || 'Group chat'}</div>
+              <div className="muted ellipsis" style={{ fontSize: 15, marginTop: 3 }}>{preview}</div>
             </div>
-          </div>
-          <span style={{ fontSize: 13, color: 'var(--text-4)', whiteSpace: 'nowrap' }}>{relativeTime(sp.lastActiveTime)}</span>
-        </Link>
-      ))}
+            <span style={{ fontSize: 13, color: statusText[status], whiteSpace: 'nowrap' }}>
+              {last ? formatWait(Math.max(0, Math.round((Date.now() - new Date(last.createTime).getTime()) / 60000))) : ''}
+            </span>
+          </Link>
+        );
+      })}
     </>
   );
 }
@@ -290,7 +293,9 @@ function ChatsTab() {
     <div className="stack" style={{ gap: 12 }}>
       <PageTitle title="Client chats" />
       <div className="muted" style={{ fontSize: 16 }}>
-        {token ? 'Your Google Chat spaces, most recent first.' : 'Red dot = reply needed. AI covers you during tattoos.'}
+        {token
+          ? 'Red = waiting over 2 hours, orange = waiting for your reply.'
+          : 'Red dot = reply needed. AI covers you during tattoos.'}
       </div>
       <ConnectGoogleChat />
       {token ? <LiveChats /> : <SampleChats />}
@@ -301,24 +306,89 @@ function ChatsTab() {
   );
 }
 
+function DayRow({ dow, date, title, sub, color }: { dow: string; date: string; title: string; sub: string; color: string }) {
+  return (
+    <Card className="row" style={{ gap: 14 }}>
+      <div style={{ width: 52, textAlign: 'center' }}>
+        <div className="muted" style={{ fontSize: 13 }}>{dow}</div>
+        <div style={{ fontSize: 24, fontWeight: 700 }}>{date}</div>
+      </div>
+      <div className="grow">
+        <div className="ellipsis" style={{ fontSize: 17, fontWeight: 600 }}>{title}</div>
+        <div className="muted ellipsis" style={{ fontSize: 14, marginTop: 2 }}>{sub}</div>
+      </div>
+      <Dot color={color} size={12} />
+    </Card>
+  );
+}
+
+/** Colour an event the way the design does: tattoo orange, design blue, off grey, else green. */
+function eventColor(title: string) {
+  const t = title.toLowerCase();
+  if (/tattoo|session|appointment/.test(t)) return 'var(--orange)';
+  if (/design|drawing|sketch/.test(t)) return 'var(--blue)';
+  if (/\boff\b|leave|holiday|vacation|out of office/.test(t)) return 'var(--border-button)';
+  return 'var(--green)';
+}
+
+function LiveCalendar() {
+  const { token, disconnect } = useGoogleChat();
+  const [events, setEvents] = useState<CalEvent[] | null>(null);
+  const [error, setError] = useState<'disabled' | string | null>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    listUpcomingEvents(token).then(setEvents, (e) => {
+      if (isAuthError(e)) disconnect();
+      else setError(isApiDisabled(e) ? 'disabled' : (e as Error).message);
+    });
+  }, [token, disconnect]);
+
+  if (error === 'disabled')
+    return (
+      <Notice>
+        Google Calendar is switched off for this app.{' '}
+        <a href={enableApiUrl('calendar-json.googleapis.com')} target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>
+          Turn it on here
+        </a>{' '}
+        (click Enable), then reload this page.
+      </Notice>
+    );
+  if (error) return <div style={{ color: 'var(--red-text)', fontSize: 15 }}>{error}</div>;
+  if (!events) return <div className="muted">Loading your calendar…</div>;
+  if (!events.length) return <div className="muted">Nothing in your calendar for the next 7 days.</div>;
+
+  const t = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return (
+    <>
+      {events.map((ev) => {
+        const start = new Date(ev.start.dateTime ?? `${ev.start.date}T00:00`);
+        const title = ev.summary || '(No title)';
+        const when = ev.start.dateTime && ev.end.dateTime ? `${t(ev.start.dateTime)} – ${t(ev.end.dateTime)}` : 'All day';
+        return (
+          <DayRow
+            key={ev.id}
+            dow={start.toLocaleDateString([], { weekday: 'short' }).toUpperCase()}
+            date={String(start.getDate())}
+            title={title}
+            sub={[when, ev.location].filter(Boolean).join(' · ')}
+            color={eventColor(title)}
+          />
+        );
+      })}
+    </>
+  );
+}
+
 function CalendarTab() {
+  const { token } = useGoogleChat();
   return (
     <div className="stack" style={{ gap: 12 }}>
       <PageTitle title="My calendar" />
-      <div className="muted" style={{ fontSize: 16 }}>Next 7 days · design time is kept free for you</div>
-      {days.map((d) => (
-        <Card key={d.dow} className="row" style={{ gap: 14 }}>
-          <div style={{ width: 52, textAlign: 'center' }}>
-            <div className="muted" style={{ fontSize: 13 }}>{d.dow}</div>
-            <div style={{ fontSize: 24, fontWeight: 700 }}>{d.date}</div>
-          </div>
-          <div className="grow">
-            <div style={{ fontSize: 17, fontWeight: 600 }}>{d.title}</div>
-            <div className="muted" style={{ fontSize: 14, marginTop: 2 }}>{d.sub}</div>
-          </div>
-          <Dot color={d.color} size={12} />
-        </Card>
-      ))}
+      <div className="muted" style={{ fontSize: 16 }}>
+        {token ? 'Next 7 days from your Google Calendar' : 'Next 7 days · design time is kept free for you'}
+      </div>
+      {token ? <LiveCalendar /> : days.map((d) => <DayRow key={d.dow} {...d} />)}
     </div>
   );
 }

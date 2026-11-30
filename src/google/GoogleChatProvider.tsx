@@ -10,9 +10,14 @@ const SCOPES = [
   'https://www.googleapis.com/auth/chat.spaces.readonly',
   'https://www.googleapis.com/auth/chat.spaces.create',
   'https://www.googleapis.com/auth/chat.messages',
+  // Names of colleagues in your Workspace directory (People API).
+  'https://www.googleapis.com/auth/directory.readonly',
+  // Your own calendar, read-only (Calendar tab).
+  'https://www.googleapis.com/auth/calendar.readonly',
 ].join(' ');
 
-const STORAGE_KEY = 'aliens.googleChatToken';
+// Bump the version whenever SCOPES changes so everyone signs in once more and grants them.
+const STORAGE_KEY = 'aliens.googleChatToken.v2';
 
 type TokenResponse = { access_token?: string; expires_in?: number; error?: string; error_description?: string };
 type TokenClient = { requestAccessToken: (o?: { prompt?: string }) => void };
